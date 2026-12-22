@@ -3,11 +3,11 @@
   <metadata>
     <id>UserTeamRoleInspector</id>
     <version>$version$</version>
-    <title>User/Team Role Inspector</title>
+    <title>Modernized BU Security Role Inspector</title>
     <authors>Martin Tölk</authors>
     <owners>martintoelk</owners>
     <license type="expression">MIT</license>
-    <description>Read-only XrmToolBox plugin: pick a Dataverse user and see every security role they effectively hold, direct or via team membership, with the owning business unit for each.</description>
+    <description>XrmToolBox plugin. Built for modernized business units (matrix data access): see every user role and team role, and which business unit each one comes from. Shows whether a role is direct or through a team. Read-only.</description>
     <projectUrl>https://github.com/martintoelk/User-Team-Role-Inspector-with-Matrix-BU</projectUrl>
     <!-- <icon> embeds the logo for modern NuGet clients. Forward slash here, not backslash: a
          .nupkg is a zip, so zip entries always use "/". Do not add <iconUrl>: the XrmToolBox

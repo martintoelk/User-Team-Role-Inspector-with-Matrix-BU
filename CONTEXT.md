@@ -1,4 +1,4 @@
-# User/Team Role Inspector
+# Modernized BU Security Role Inspector
 
 An XrmToolBox plugin (read-only) with two modes, switched via a toggle above the master list:
 
@@ -55,7 +55,7 @@ role's own Business Unit, same as a Direct Assignment.
 
 **Handoff**:
 A message another XrmToolBox tool sends to open this one on a specific team or user — today
-only "BU Matrix Security Role Assigner" sends one, from its **Inspect in Role Inspector**
+only "Modernized BU Security Role Assigner" sends one, from its **Inspect in Role Inspector**
 button. It arrives through XrmToolBox's `IMessageBusHost` broker as a string payload
 (`RoleHandoff`), not an object: the two tools are separately built assemblies that cannot name
 each other's types. The host cold-launches this tool if it isn't open, and delivers the message

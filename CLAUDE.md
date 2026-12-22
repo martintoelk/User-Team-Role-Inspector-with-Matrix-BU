@@ -10,7 +10,7 @@ Single-context layout (root `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain
 
 ## Inter-tool handoff
 
-`UserTeamRoleInspectorControl` implements XrmToolBox's `IMessageBusHost` so "BU Matrix Security
+`UserTeamRoleInspectorControl` implements XrmToolBox's `IMessageBusHost` so "Modernized BU Security
 Role Assigner" can open this tool on a specific team or user. Receive-only: `OnOutgoingMessage`
 exists because the interface demands it and is never raised (hence the `#pragma warning disable
 67`).

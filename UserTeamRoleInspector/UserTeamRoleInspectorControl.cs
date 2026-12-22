@@ -11,7 +11,7 @@ using XrmToolBox.Extensibility.Interfaces;
 namespace UserTeamRoleInspector
 {
     // IMessageBusHost is XrmToolBox's host-mediated channel between tools; implementing it is what
-    // lets "BU Matrix Security Role Assigner" hand us the team/user it has selected. See
+    // lets "Modernized BU Security Role Assigner" hand us the team/user it has selected. See
     // OnIncomingMessage for the receiving path.
     public partial class UserTeamRoleInspectorControl : PluginControlBase, IMessageBusHost
     {
@@ -150,8 +150,8 @@ namespace UserTeamRoleInspector
 #pragma warning restore 67
 
         /// <summary>
-        /// Called by XrmToolBox when another tool targets this one. Today that is "BU Matrix
-        /// Security Role Assigner" saying "show me the roles on this team/user"; anything else is
+        /// Called by XrmToolBox when another tool targets this one. Today that is "Modernized
+        /// BU Security Role Assigner" saying "show me the roles on this team/user"; anything else is
         /// ignored, since a tool that cannot act on a message should say nothing rather than fail
         /// in front of the user.
         /// </summary>

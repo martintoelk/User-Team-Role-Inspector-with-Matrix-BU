@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace UserTeamRoleInspector.Core
 {
     /// <summary>
-    /// The payload "BU Matrix Security Role Assigner" hands this tool over XrmToolBox's message
+    /// The payload "Modernized BU Security Role Assigner" hands this tool over XrmToolBox's message
     /// bus: "here is the team or user I have selected - show me its roles".
     /// <para>
     /// <b>This is a wire format, not an object contract.</b> The sender ships as a separate

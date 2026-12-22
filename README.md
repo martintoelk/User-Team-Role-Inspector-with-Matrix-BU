@@ -1,4 +1,4 @@
-# User/Team Role Inspector — XrmToolBox plugin
+# Modernized BU Security Role Inspector — XrmToolBox plugin
 
 A **read-only** XrmToolBox plugin with two modes, switched via a **Users | Teams** toggle above
 the master list:
@@ -53,7 +53,7 @@ plugin.
 
 ## Install
 
-Install from XrmToolBox's **Tool Library**: search for **"User/Team Role Inspector"**. To
+Install from XrmToolBox's **Tool Library**: search for **"Modernized BU Security Role Inspector"**. To
 build and deploy from source instead, see Build/Deploy below.
 
 ## Build
@@ -80,7 +80,7 @@ plugins folder:
 
 Don't copy the SDK / XrmToolBox assemblies from `bin` — the host already ships those, and
 copying them can cause version conflicts. Restart XrmToolBox; the plugin appears as
-**User/Team Role Inspector**.
+**Modernized BU Security Role Inspector**.
 
 ## Use
 
@@ -103,7 +103,7 @@ copying them can cause version conflicts. Restart XrmToolBox; the plugin appears
 ### Opened from the Role Assigner
 
 This tool can also be opened *for you*, already pointed at a record. In the companion tool
-[BU Matrix Security Role Assigner](https://github.com/martintoelk/Modernized-BU-Security-Role-Assigner),
+[Modernized BU Security Role Assigner](https://github.com/martintoelk/Modernized-BU-Security-Role-Assigner),
 selecting a team or user and clicking **Inspect in Role Inspector** hands it to this tool over
 XrmToolBox's message bus: this tool opens (or comes to the front) on the same connection,
 switches to Users or Teams to match, loads that list if it hasn't been loaded yet, and selects
