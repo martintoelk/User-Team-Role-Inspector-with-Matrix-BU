@@ -30,15 +30,41 @@ namespace UserTeamRoleInspector
         private List<UserItem> _filteredUsers = new List<UserItem>();
         private List<TeamItem> _filteredTeams = new List<TeamItem>();
 
+        // Which lists have been read from the current connection. Not the same as "has rows".
+        private readonly HashSet<PickerMode> _loaded = new HashSet<PickerMode>();
+
+        // Which connection the lists belong to and what is running. Only touched on the UI thread.
+        private readonly ToolSession _session = new ToolSession();
+
         public UserTeamRoleInspectorControl()
         {
             InitializeComponent();
+            ConnectionUpdated += OnConnectionSwitched;
+        }
+
+        /// <summary>
+        /// Everything on screen came from the old connection, so it goes. XrmToolBox raises this
+        /// before it calls back the method that asked for a connection.
+        /// </summary>
+        private void OnConnectionSwitched(object sender, ConnectionUpdatedEventArgs e)
+        {
+            if (InvokeRequired)
+            {
+                Invoke(new MethodInvoker(() => OnConnectionSwitched(sender, e)));
+                return;
+            }
+
+            _session.ConnectionSwitched();
+            _loaded.Clear();
+            _allUsers = new List<UserItem>();
+            _allTeams = new List<TeamItem>();
+            PopulateList();
         }
 
         // ------------------------------------------------------------------ UI events
 
         private void tsbLoad_Click(object sender, EventArgs e) =>
-            ExecuteMethod(_mode == PickerMode.Users ? (Action)LoadUsers : LoadTeams);
+            ExecuteMethod(LoadList);
 
         private void txtUserFilter_TextChanged(object sender, EventArgs e) => PopulateList();
 
@@ -47,13 +73,13 @@ namespace UserTeamRoleInspector
         private void chkIgnoreAgentTeams_CheckedChanged(object sender, EventArgs e)
         {
             if (_mode != PickerMode.Teams) return;
-            ExecuteMethod(() => LoadTeams());
+            ExecuteMethod(LoadList);
         }
 
         private void chkIgnoreAccessTeams_CheckedChanged(object sender, EventArgs e)
         {
             if (_mode != PickerMode.Teams) return;
-            ExecuteMethod(() => LoadTeams());
+            ExecuteMethod(LoadList);
         }
 
         private void lbUsers_SelectedIndexChanged(object sender, EventArgs e)
@@ -62,13 +88,13 @@ namespace UserTeamRoleInspector
             {
                 var selected = GetSelectedUser();
                 if (selected == null) { ClearDetail(); return; }
-                ExecuteMethod(() => LoadAssignments(selected));
+                LoadAssignments(selected);
             }
             else
             {
                 var selected = GetSelectedTeam();
                 if (selected == null) { ClearDetail(); return; }
-                ExecuteMethod(() => LoadTeamDetail(selected));
+                LoadTeamDetail(selected);
             }
         }
 
@@ -135,7 +161,7 @@ namespace UserTeamRoleInspector
 
         // ------------------------------------------------------------------ Message-bus handoff
 
-        // Set by OnIncomingMessage, consumed by ApplyHandoff. It has to survive the trip because
+        // Set by OnIncomingMessage, consumed by OpenHandoff. It has to survive the trip because
         // the handoff can arrive before this control can act on it: the host delivers the message
         // right after showing the tool, which on a cold launch is before there is a connection to
         // query with, and possibly before anything is loaded to select from.
@@ -166,7 +192,7 @@ namespace UserTeamRoleInspector
             // The host calls this from its own message-broker path, so hop onto this control's
             // message loop before touching any of its state.
             if (IsHandleCreated)
-                BeginInvoke(new MethodInvoker(() => ApplyHandoff(afterLoad: false)));
+                BeginInvoke(new MethodInvoker(OpenHandoff));
             else
                 HandleCreated += HandoffOnHandleCreated;
         }
@@ -174,16 +200,15 @@ namespace UserTeamRoleInspector
         private void HandoffOnHandleCreated(object sender, EventArgs e)
         {
             HandleCreated -= HandoffOnHandleCreated;
-            BeginInvoke(new MethodInvoker(() => ApplyHandoff(afterLoad: false)));
+            BeginInvoke(new MethodInvoker(OpenHandoff));
         }
 
         /// <summary>
-        /// Opens whatever the pending handoff points at. Runs up to twice: once as the message
-        /// arrives, and - if the relevant list hasn't been loaded yet - once more after loading
-        /// it. <paramref name="afterLoad"/> is what stops that from looping on an environment
-        /// that legitimately has nothing to list.
+        /// Opens whatever the pending handoff points at, if there is one. Called as the message
+        /// arrives and after every load, since the relevant list may have to be loaded first or
+        /// another load may be running.
         /// </summary>
-        private void ApplyHandoff(bool afterLoad)
+        private void OpenHandoff()
         {
             var handoff = _pendingHandoff;
             if (handoff == null) return;
@@ -197,20 +222,20 @@ namespace UserTeamRoleInspector
             }
 
             // ExecuteMethod opens the host's connection dialog when there is no service yet,
-            // then calls back - the same path every other action here uses.
+            // then calls back by name, so this method must not get an overload.
             if (Service == null)
             {
-                ExecuteMethod(() => ApplyHandoff(afterLoad));
+                ExecuteMethod(OpenHandoff);
                 return;
             }
 
+            if (_session.Job == SessionJob.Load) return;   // comes back here when it ends
+
             SwitchMode(mode);   // no-op when already in that mode
 
-            var loadedCount = mode == PickerMode.Users ? _allUsers.Count : _allTeams.Count;
-            if (loadedCount == 0 && !afterLoad)
+            if (!_loaded.Contains(mode))
             {
-                if (mode == PickerMode.Users) LoadUsers(() => ApplyHandoff(afterLoad: true));
-                else LoadTeams(() => ApplyHandoff(afterLoad: true));
+                LoadList();
                 return;
             }
 
@@ -250,115 +275,94 @@ namespace UserTeamRoleInspector
 
         // ------------------------------------------------------------------ Load
 
-        private void LoadUsers() => LoadUsers(null);
-
-        // onLoaded runs only after a successful load, and only on the UI thread. It exists for
-        // the message-bus handoff, which can land on a tool the host has just cold-launched with
-        // nothing loaded yet - see ApplyHandoff. Kept as an overload rather than an optional
-        // parameter so tsbLoad_Click can still convert these method groups to an Action.
-        private void LoadUsers(Action onLoaded)
+        /// <summary>Loads the list of the current mode. Passed to ExecuteMethod, so it must not get an overload.</summary>
+        private void LoadList()
         {
-            WorkAsync(new WorkAsyncInfo
+            if (_mode == PickerMode.Users)
             {
-                Message = "Loading users...",
-                Work = (worker, args) =>
+                Run(SessionJob.Load, "Loading users...", service => service.RetrieveUsers(), users =>
                 {
-                    var service = new TeamRoleInspectionService(Service);
-                    args.Result = service.RetrieveUsers();
-                },
-                PostWorkCallBack = args =>
-                {
-                    if (args.Error != null)
-                    {
-                        MessageBox.Show(this, args.Error.Message, "Load failed",
-                            MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        return;
-                    }
-
-                    _allUsers = (List<UserItem>)args.Result;
+                    _allUsers = users;
+                    _loaded.Add(PickerMode.Users);
                     PopulateList();
-                    onLoaded?.Invoke();
-                }
-            });
-        }
-
-        private void LoadTeams() => LoadTeams(null);
-
-        private void LoadTeams(Action onLoaded)
-        {
-            var ignoreAgentTeams = chkIgnoreAgentTeams.Checked;
-            var ignoreAccessTeams = chkIgnoreAccessTeams.Checked;
-
-            WorkAsync(new WorkAsyncInfo
+                });
+            }
+            else
             {
-                Message = "Loading teams...",
-                Work = (worker, args) =>
+                var ignoreAgentTeams = chkIgnoreAgentTeams.Checked;
+                var ignoreAccessTeams = chkIgnoreAccessTeams.Checked;
+                Run(SessionJob.Load, "Loading teams...", service => service.RetrieveTeams(ignoreAgentTeams, ignoreAccessTeams), teams =>
                 {
-                    var service = new TeamRoleInspectionService(Service);
-                    args.Result = service.RetrieveTeams(ignoreAgentTeams, ignoreAccessTeams);
-                },
-                PostWorkCallBack = args =>
-                {
-                    if (args.Error != null)
-                    {
-                        MessageBox.Show(this, args.Error.Message, "Load failed",
-                            MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        return;
-                    }
-
-                    _allTeams = (List<TeamItem>)args.Result;
+                    _allTeams = teams;
+                    _loaded.Add(PickerMode.Teams);
                     PopulateList();
-                    onLoaded?.Invoke();
-                }
-            });
+                });
+            }
         }
 
-        private void LoadAssignments(UserItem user)
+        private void LoadAssignments(UserItem user) =>
+            Run(SessionJob.Detail, $"Loading roles for {user.Name}...", service => service.GetAssignments(user.Id), PopulateDetail);
+
+        private void LoadTeamDetail(TeamItem team) =>
+            Run(SessionJob.Detail, $"Loading roles for {team.Name}...", service => service.GetTeamDetail(team.Id), PopulateTeamDetail);
+
+        /// <summary>
+        /// Every read goes through here. <paramref name="show"/> only runs if the connection is still
+        /// the same and, for a detail, nothing newer was started.
+        /// </summary>
+        private void Run<T>(SessionJob job, string message, Func<TeamRoleInspectionService, T> read, Action<T> show)
         {
+            if (!_session.MayStart(job)) return;
+
+            // Taken here and not in Work: by the time the worker runs, Service may be another one.
+            var service = new TeamRoleInspectionService(Service);
+
+            if (_session.Job == SessionJob.Detail && job == SessionJob.Load) Deselect();
+            _session.TryStart(job, out var ticket);
+            if (job == SessionJob.Load) SetLocked(true);
+
             WorkAsync(new WorkAsyncInfo
             {
-                Message = $"Loading roles for {user.Name}...",
-                Work = (worker, args) =>
-                {
-                    var service = new TeamRoleInspectionService(Service);
-                    args.Result = service.GetAssignments(user.Id);
-                },
+                Message = message,
+                Work = (worker, args) => args.Result = read(service),
                 PostWorkCallBack = args =>
                 {
-                    if (args.Error != null)
+                    if (!_session.IsCurrent(ticket)) return;
+
+                    var switched = !_session.IsValid(ticket);
+                    var usable = _session.End(ticket, succeeded: args.Error == null);
+                    if (job == SessionJob.Load) SetLocked(false);
+
+                    if (usable)
                     {
+                        show((T)args.Result);
+                    }
+                    else if (!switched)
+                    {
+                        // Deselecting lets a click on the same row try again.
+                        if (job == SessionJob.Detail) Deselect();
+                        else _pendingHandoff = null;
                         MessageBox.Show(this, args.Error.Message, "Load failed",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
                         return;
                     }
 
-                    PopulateDetail((UserRoleInspectionResult)args.Result);
+                    if (job == SessionJob.Load) OpenHandoff();
                 }
             });
         }
 
-        private void LoadTeamDetail(TeamItem team)
+        // WorkAsync shows a message but leaves the controls usable.
+        private void SetLocked(bool locked)
         {
-            WorkAsync(new WorkAsyncInfo
-            {
-                Message = $"Loading roles for {team.Name}...",
-                Work = (worker, args) =>
-                {
-                    var service = new TeamRoleInspectionService(Service);
-                    args.Result = service.GetTeamDetail(team.Id);
-                },
-                PostWorkCallBack = args =>
-                {
-                    if (args.Error != null)
-                    {
-                        MessageBox.Show(this, args.Error.Message, "Load failed",
-                            MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        return;
-                    }
+            toolStrip.Enabled = !locked;
+            mainLayout.Enabled = !locked;
+        }
 
-                    PopulateTeamDetail((TeamDetailResult)args.Result);
-                }
-            });
+        private void Deselect()
+        {
+            lbUsers.SelectedIndices.Clear();
+            ClearDetail();
         }
 
         // ------------------------------------------------------------------ List / detail population
@@ -396,10 +400,16 @@ namespace UserTeamRoleInspector
             if (previouslySelected.HasValue)
             {
                 var index = _filteredUsers.FindIndex(u => u.Id == previouslySelected.Value);
-                if (index >= 0) SelectListViewIndex(index);
+                if (index >= 0)
+                {
+                    SelectListViewIndex(index);
+                    UpdateStatus();
+                    return;
+                }
             }
 
-            UpdateStatus();
+            // The detail may still be of a row that is no longer in the list.
+            ClearDetail();
         }
 
         private void PopulateTeamList()
@@ -419,10 +429,16 @@ namespace UserTeamRoleInspector
             if (previouslySelected.HasValue)
             {
                 var index = _filteredTeams.FindIndex(t => t.Id == previouslySelected.Value);
-                if (index >= 0) SelectListViewIndex(index);
+                if (index >= 0)
+                {
+                    SelectListViewIndex(index);
+                    UpdateStatus();
+                    return;
+                }
             }
 
-            UpdateStatus();
+            // The detail may still be of a row that is no longer in the list.
+            ClearDetail();
         }
 
         private void SelectListViewIndex(int index)
@@ -446,8 +462,10 @@ namespace UserTeamRoleInspector
         private static ListViewItem TeamRow(TeamItem t) =>
             new ListViewItem(new[] { t.Name, t.BusinessUnitName, t.TeamType, t.RoleCount.ToString(), t.MemberCount.ToString() });
 
+        /// <summary>For when no row is selected. A detail still being read would belong to none.</summary>
         private void ClearDetail()
         {
+            _session.CancelDetail();
             dgvDirect.Rows.Clear();
             dgvTeam.Rows.Clear();
             var isUsers = _mode == PickerMode.Users;

@@ -133,6 +133,7 @@ See `CONTEXT.md` for the full glossary; the short version:
 |------|---------|
 | `UserTeamRoleInspector.Core/TeamRoleInspectionService.cs` | Query/aggregation logic (direct + team-derived roles for User mode, team roles + members for Team mode), depends only on `IOrganizationService` |
 | `UserTeamRoleInspector.Core/Models.cs` | `UserItem`, `Assignment`, `UserRoleInspectionResult`, `AssignmentSource`, `TeamItem`, `TeamRoleItem`, `TeamMemberItem`, `TeamDetailResult` |
+| `UserTeamRoleInspector.Core/ToolSession.cs` | State machine: which connection the rows belong to and which read may run or be shown |
 | `UserTeamRoleInspector.Core/RoleHandoff.cs` | Reader for the payload the Role Assigner hands over the message bus |
 | `UserTeamRoleInspector.Core/UserTeamRoleInspector.Core.csproj` | Class library (net48), no WinForms/XTB dependency |
 | `UserTeamRoleInspector/Plugin.cs` | XrmToolBox export/metadata (the plugin factory) |

@@ -60,7 +60,7 @@ button. It arrives through XrmToolBox's `IMessageBusHost` broker as a string pay
 (`RoleHandoff`), not an object: the two tools are separately built assemblies that cannot name
 each other's types. The host cold-launches this tool if it isn't open, and delivers the message
 *immediately* after showing it — possibly before there is a connection or any loaded data — so a
-handoff is stashed and applied when it can be (`ApplyHandoff`).
+handoff is stashed and applied when it can be (`OpenHandoff`).
 _Avoid_: Deep link, integration message.
 
 **Team Member** (Team mode):

@@ -8,6 +8,18 @@ Issues live as GitHub Issues in `martintoelk/User-Team-Role-Inspector-with-Matri
 
 Single-context layout (root `CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
 
+## What may run when
+
+`UserTeamRoleInspector.Core/ToolSession.cs` is a state machine that knows which connection the rows
+belong to and what is running. XrmToolBox guards neither: `WorkAsync` starts a worker per call and
+leaves the tool usable, and a switched connection only raises `ConnectionUpdated`.
+
+- Every read goes through `Run` in the control. A result is only shown if the connection is still the
+  same and nothing newer replaced it.
+- Give `ExecuteMethod` only a named method without overloads. Without a connection the host finds the
+  method again by name, so a lambda or an overload throws. `ExecuteMethodTests` checks this.
+- `ToolSession.cs` is the same file, apart from its namespace, in all three XrmToolBox role tools.
+
 ## Inter-tool handoff
 
 `UserTeamRoleInspectorControl` implements XrmToolBox's `IMessageBusHost` so "Modernized BU Security
@@ -22,8 +34,8 @@ exists because the interface demands it and is never raised (hence the `#pragma 
   a round-trip test through one side's own encoder would stay green through a breaking change.
 - Delivery is synchronous with the tool being shown, so on a cold launch `OnIncomingMessage` can
   land before there is a `Service` or any loaded list. It only stashes `_pendingHandoff`;
-  `ApplyHandoff` does the work, re-entering itself once via `ExecuteMethod` for the connection
-  and once more after a load (`afterLoad` is what stops that looping on an empty environment).
+  `OpenHandoff` does the work. It is called again once there is a connection (via `ExecuteMethod`)
+  and after every load (`_loaded` is what stops that looping on an empty environment).
 - Anything it can't act on - a non-string payload, another tool's payload, a future format
   version, a record kind this build doesn't show - is ignored rather than surfaced as an error.
 - The full research behind this, including the host's own broker source, is in the sender's repo
