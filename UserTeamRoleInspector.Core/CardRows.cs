@@ -4,23 +4,12 @@ using System.Linq;
 
 namespace UserTeamRoleInspector.Core
 {
-    /// <summary>Which of the two palettes a band and its badge use. Matches the counts in the detail
-    /// header: blue is the record's own (direct roles / team roles), green is what comes through
-    /// someone else (roles through teams / team members).</summary>
-    public enum CardAccent
-    {
-        Own,
-        Derived
-    }
-
     public enum CardPillStyle
     {
         /// <summary>A business unit that isn't the selected record's own.</summary>
         Neutral,
         /// <summary>The business unit the selected user/team themselves belong to.</summary>
         Home,
-        /// <summary>What comes through someone else, in the green of <see cref="CardAccent.Derived"/>.</summary>
-        Derived,
         /// <summary>Something the reader should notice - today only "disabled".</summary>
         Alert
     }
@@ -54,14 +43,10 @@ namespace UserTeamRoleInspector.Core
         public string Title { get; private set; }
         /// <summary>Dim text after a band's title.</summary>
         public string Meta { get; private set; }
-        /// <summary>Band badge. Counts assignments, not deduplicated entry rows, so it keeps
+        /// <summary>At the end of a band. Counts assignments, not deduplicated entry rows, so it keeps
         /// matching the counts in the header.</summary>
         public int Count { get; private set; }
-        public CardAccent Accent { get; private set; }
         public IList<CardPill> Pills { get; private set; }
-        /// <summary>Set by the builder, not by painting: zebra striping has to survive rows of
-        /// differing heights, so the parity is decided per section when the rows are made.</summary>
-        public bool Alternate { get; private set; }
         /// <summary>How many steps an entry is moved to the right, for a tree.</summary>
         public int Indent { get; private set; }
         /// <summary>The whole row in words, for a screen reader. It reads one row at a time, so an
@@ -70,20 +55,19 @@ namespace UserTeamRoleInspector.Core
 
         private static readonly CardPill[] NoPills = new CardPill[0];
 
-        public static CardRow Section(string title, string meta, int count, CardAccent accent) =>
+        public static CardRow Section(string title, string meta, int count) =>
             new CardRow
             {
                 Kind = CardRowKind.Section,
                 Title = title,
                 Meta = meta,
                 Count = count,
-                Accent = accent,
                 Pills = NoPills,
                 Spoken = Join(title, meta, count.ToString())
             };
 
-        public static CardRow Entry(string title, IList<CardPill> pills, string spoken, bool alternate, int indent = 0) =>
-            new CardRow { Kind = CardRowKind.Entry, Indent = indent, Title = title, Pills = pills ?? NoPills, Spoken = spoken, Alternate = alternate };
+        public static CardRow Entry(string title, IList<CardPill> pills, string spoken, int indent = 0) =>
+            new CardRow { Kind = CardRowKind.Entry, Indent = indent, Title = title, Pills = pills ?? NoPills, Spoken = spoken };
 
         public static CardRow Note(string text) =>
             new CardRow { Kind = CardRowKind.Note, Title = text, Pills = NoPills, Spoken = text };
@@ -104,72 +88,70 @@ namespace UserTeamRoleInspector.Core
                 .GroupBy(a => (a.SourceTeamName, a.TeamBusinessUnitName))
                 .ToList();
 
-            var rows = new List<CardRow> { CardRow.Section("Direct roles", null, direct.Count, CardAccent.Own) };
+            var rows = new List<CardRow> { CardRow.Section("Direct roles", null, direct.Count) };
             if (direct.Count == 0)
-                rows.Add(CardRow.Note("No roles assigned directly to this user."));
+                rows.Add(CardRow.Note("None"));
             AddRoles(rows, direct.Select(a => (a.RoleName, a.RoleBusinessUnitName)), result.HomeBusinessUnitName, "direct");
 
             if (teams.Count == 0)
             {
-                rows.Add(CardRow.Section("Roles through teams", null, 0, CardAccent.Derived));
-                rows.Add(CardRow.Note("This user is not a member of any team that holds roles."));
+                rows.Add(CardRow.Section("Roles through teams", null, 0));
+                rows.Add(CardRow.Note("None"));
             }
             foreach (var team in teams)
             {
-                var source = "Through team: " + team.Key.SourceTeamName;
-                rows.Add(CardRow.Section(source, "Business unit: " + team.Key.TeamBusinessUnitName, team.Count(), CardAccent.Derived));
+                var source = "Through team " + team.Key.SourceTeamName;
+                rows.Add(CardRow.Section(source, team.Key.TeamBusinessUnitName, team.Count()));
                 AddRoles(rows, team.Select(a => (a.RoleName, a.RoleBusinessUnitName)), result.HomeBusinessUnitName,
                     "through team " + team.Key.SourceTeamName);
             }
+            rows.Add(CardRow.Note("Roles from Microsoft Entra group teams only show up after the user has signed in to this environment since joining the group. After leaving a group, they stay until the next sign-in."));
             return rows;
         }
 
         /// <summary>The team's own roles, then its members.</summary>
         public static List<CardRow> ForTeam(TeamDetailResult result)
         {
-            var rows = new List<CardRow> { CardRow.Section("Team roles", null, result.Roles.Count, CardAccent.Own) };
+            var rows = new List<CardRow> { CardRow.Section("Roles of the team", null, result.Roles.Count) };
             if (result.Roles.Count == 0)
-                rows.Add(CardRow.Note("No roles are associated with this team."));
+                rows.Add(CardRow.Note("None"));
             AddRoles(rows, result.Roles.Select(r => (r.RoleName, r.RoleBusinessUnitName)), result.BusinessUnitName, null);
 
-            rows.Add(CardRow.Section("Team members", null, result.Members.Count, CardAccent.Derived));
+            rows.Add(CardRow.Section("Members", null, result.Members.Count));
             if (result.Members.Count == 0)
-                rows.Add(CardRow.Note("This team has no members."));
+                rows.Add(CardRow.Note("None"));
             for (var i = 0; i < result.Members.Count; i++)
             {
                 var member = result.Members[i];
-                var pills = member.IsDisabled ? new[] { new CardPill("disabled", CardPillStyle.Alert) } : null;
-                rows.Add(CardRow.Entry(member.Name, pills, CardRow.Join(member.Name, member.IsDisabled ? "disabled" : null), i % 2 == 1));
+                var pills = member.IsDisabled ? new[] { new CardPill("Disabled", CardPillStyle.Alert) } : null;
+                rows.Add(CardRow.Entry(member.Name, pills, CardRow.Join(member.Name, member.IsDisabled ? "disabled" : null)));
             }
+            if (result.IsGroupTeam) rows.Add(CardRow.Note("Microsoft Entra group team: members only show up once they have used this environment, and people who left the group can still be listed."));
             return rows;
         }
 
-        /// <summary>How many have the role, then the users who have it directly, and a band per team with its members.</summary>
+        /// <summary>The users who have the role directly, then a band per team with its members.</summary>
         public static List<CardRow> ForRole(RoleDetailResult result)
         {
-            var all = result.AllUsers();
-            var disabled = all.Count(u => u.IsDisabled);
             var rows = new List<CardRow>
             {
-                CardRow.Note($"{Count(all.Count, "user has", "users have")} this role"
-                    + (all.Count == 0 ? "" : $": {result.Users.Count} directly, {result.Teams.SelectMany(t => t.Members).Select(m => m.UserId).Distinct().Count()} through teams")
-                    + (disabled == 0 ? "." : $". {Count(disabled, "of them is", "of them are")} disabled.")),
-                CardRow.Section("Users with this role directly", null, result.Users.Count, CardAccent.Own)
+                CardRow.Section("Users with this role directly", null, result.Users.Count)
             };
-            if (result.Users.Count == 0) rows.Add(CardRow.Note("No user has this role directly."));
+            if (result.Users.Count == 0) rows.Add(CardRow.Note("None"));
             AddUsers(result.Users, "direct");
 
             if (result.Teams.Count == 0)
             {
-                rows.Add(CardRow.Section("Users through teams", null, 0, CardAccent.Derived));
-                rows.Add(CardRow.Note("No team has this role."));
+                rows.Add(CardRow.Section("Users through teams", null, 0));
+                rows.Add(CardRow.Note("None"));
             }
             foreach (var team in result.Teams)
             {
-                rows.Add(CardRow.Section("Through team: " + team.Name, $"Business unit: {team.BusinessUnitName}, {team.TeamType}", team.Members.Count, CardAccent.Derived));
-                if (team.Members.Count == 0) rows.Add(CardRow.Note("This team has no members."));
+                rows.Add(CardRow.Section("Through team " + team.Name, $"{team.BusinessUnitName}, {team.TeamType}", team.Members.Count));
+                if (team.Members.Count == 0) rows.Add(CardRow.Note("None"));
                 AddUsers(team.Members, "through team " + team.Name);
             }
+            if (result.Teams.Any(t => t.IsGroupTeam)) rows.Add(CardRow.Note("Members of Microsoft Entra group teams only show up once they have used this environment, and people who left the group can still be listed."));
             return rows;
 
             void AddUsers(List<TeamMemberItem> users, string source)
@@ -177,21 +159,32 @@ namespace UserTeamRoleInspector.Core
                 for (var i = 0; i < users.Count; i++)
                 {
                     var pills = new List<CardPill> { new CardPill(users[i].BusinessUnitName, CardPillStyle.Neutral) };
-                    if (users[i].IsDisabled) pills.Insert(0, new CardPill("disabled", CardPillStyle.Alert));
+                    if (users[i].IsDisabled) pills.Insert(0, new CardPill("Disabled", CardPillStyle.Alert));
                     rows.Add(CardRow.Entry(users[i].Name, pills,
-                        CardRow.Join(users[i].Name, source, "business unit " + users[i].BusinessUnitName, users[i].IsDisabled ? "disabled" : null), i % 2 == 1));
+                        CardRow.Join(users[i].Name, source, "business unit " + users[i].BusinessUnitName, users[i].IsDisabled ? "disabled" : null)));
                 }
             }
         }
 
-        private static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
+        /// <summary>How many different users have the role, because the bands can show one several times.</summary>
+        public static string Holders(RoleDetailResult result)
+        {
+            var all = result.AllUsers();
+            var disabled = all.Count(u => u.IsDisabled);
+            var derived = result.Teams.SelectMany(t => t.Members).Select(m => m.UserId).Distinct().Count();
+            return $"{Count(all.Count, "user has", "users have")} this role"
+                + (all.Count + result.Teams.Count == 0 ? "" : $": {result.Users.Count:N0} directly, {derived:N0} through {Count(result.Teams.Count, "team", "teams")}")
+                + (disabled == 0 ? "." : $". {Count(disabled, "of them is", "of them are")} disabled.");
+        }
+
+        public static string Count(int count, string one, string many) => $"{count:N0} {(count == 1 ? one : many)}";
 
         /// <summary>The business units as a tree, marked with the user's own one and the roles that belong to each.</summary>
         public static List<CardRow> HierarchyForUser(IList<BusinessUnitItem> units, UserRoleInspectionResult result) =>
             Hierarchy(units, "User's business unit", result.HomeBusinessUnitId, result.HomeBusinessUnitName, RolesBelong, RolesReach,
                 result.Assignments.OrderBy(a => a.Source).Select(a => (a.RoleBusinessUnitId, a.RoleBusinessUnitName, a.Source == AssignmentSource.Direct
                     ? new CardPill(a.RoleName + " (direct)", CardPillStyle.Neutral)
-                    : new CardPill(a.RoleName + " (through team)", CardPillStyle.Derived))));
+                    : new CardPill(a.RoleName + " (through team)", CardPillStyle.Neutral))));
 
         /// <summary>The business units as a tree, marked with the team's own one and the roles that belong to each.</summary>
         public static List<CardRow> HierarchyForTeam(IList<BusinessUnitItem> units, TeamDetailResult result) =>
@@ -206,11 +199,11 @@ namespace UserTeamRoleInspector.Core
             Hierarchy(units, "Role's business unit", result.BusinessUnitId, result.BusinessUnitName, "Users and teams with this role are in", "",
                 result.AllUsers().GroupBy(u => (u.BusinessUnitId, u.BusinessUnitName))
                     .Select(g => (g.Key.BusinessUnitId, g.Key.BusinessUnitName, new CardPill(Count(g.Count(), "user", "users"), CardPillStyle.Neutral)))
-                    .Concat(result.Teams.Select(t => (t.BusinessUnitId, t.BusinessUnitName, new CardPill("Team: " + t.Name, CardPillStyle.Derived)))));
+                    .Concat(result.Teams.Select(t => (t.BusinessUnitId, t.BusinessUnitName, new CardPill("Team: " + t.Name, CardPillStyle.Neutral)))));
 
         /// <summary>The business units as a tree, for when nothing is selected.</summary>
         public static List<CardRow> Hierarchy(IList<BusinessUnitItem> units) =>
-            units.Select((unit, i) => TreeRow(unit, i, new CardPill[0])).ToList();
+            units.Select(unit => TreeRow(unit, new CardPill[0])).ToList();
 
         /// <summary>How many business units the summary names before it only counts the others.</summary>
         private const int MaxNamed = 5;
@@ -237,7 +230,7 @@ namespace UserTeamRoleInspector.Core
                 .Distinct().OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToList();
             if (missing.Count > 0) rows.Add(CardRow.Note("Not in this tree, because you may not read them or they are new: " + string.Join(", ", missing)));
 
-            rows.AddRange(units.Select((unit, i) => TreeRow(unit, i,
+            rows.AddRange(units.Select(unit => TreeRow(unit,
                 (unit.Id == homeId ? new[] { new CardPill(homeText, CardPillStyle.Home) } : new CardPill[0])
                     // The same role through two teams is one pill.
                     .Concat(roles[unit.Id].Select(h => h.Pill).Distinct()))));
@@ -247,21 +240,20 @@ namespace UserTeamRoleInspector.Core
         /// <summary>From this level on the row says it, because the indent can have reached its limit.</summary>
         private const int DeepLevel = 8;
 
-        private static CardRow TreeRow(BusinessUnitItem unit, int index, IEnumerable<CardPill> marks)
+        private static CardRow TreeRow(BusinessUnitItem unit, IEnumerable<CardPill> marks)
         {
             var pills = new List<CardPill>();
-            if (unit.Level >= DeepLevel) pills.Add(new CardPill("level " + unit.Level, CardPillStyle.Neutral));
-            if (unit.Level == 1 && unit.ParentId != null) pills.Add(new CardPill("parent not readable", CardPillStyle.Alert));
-            if (unit.IsDisabled) pills.Add(new CardPill("disabled", CardPillStyle.Alert));
+            if (unit.Level >= DeepLevel) pills.Add(new CardPill("Level " + unit.Level, CardPillStyle.Neutral));
+            if (unit.Level == 1 && unit.ParentId != null) pills.Add(new CardPill("Parent not readable", CardPillStyle.Alert));
+            if (unit.IsDisabled) pills.Add(new CardPill("Disabled", CardPillStyle.Alert));
             pills.AddRange(marks);
             var spoken = CardRow.Join(unit.Name, unit.Level < DeepLevel ? "level " + unit.Level : null, string.Join(", ", pills.Select(p => p.Text)));
-            return CardRow.Entry(unit.Name, pills, spoken, index % 2 == 1, unit.Level - 1);
+            return CardRow.Entry(unit.Name, pills, spoken, unit.Level - 1);
         }
 
-        // The pill of the record's own business unit says so in words as well as in blue.
+        // The pill of the record's own business unit says so in words as well as in colour.
         private static void AddRoles(List<CardRow> rows, IEnumerable<(string Role, string BusinessUnit)> roles, string own, string source)
         {
-            var alternate = false;
             foreach (var role in roles.GroupBy(r => r.Role, StringComparer.OrdinalIgnoreCase))
             {
                 var pills = role
@@ -274,8 +266,7 @@ namespace UserTeamRoleInspector.Core
                     .ToList();
                 var spoken = CardRow.Join(role.Key, source,
                     (pills.Count == 1 ? "business unit " : "business units ") + string.Join(", ", pills.Select(p => p.Text)));
-                rows.Add(CardRow.Entry(role.Key, pills, spoken, alternate));
-                alternate = !alternate;
+                rows.Add(CardRow.Entry(role.Key, pills, spoken));
             }
         }
     }

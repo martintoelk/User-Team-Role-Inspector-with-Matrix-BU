@@ -127,6 +127,8 @@ namespace UserTeamRoleInspector.Core
         public Guid BusinessUnitId { get; set; }
         public string BusinessUnitName { get; set; }
         public string TeamType { get; set; }
+        /// <summary>Whether Microsoft Entra ID decides who its members are.</summary>
+        public bool IsGroupTeam { get; set; }
         public List<TeamMemberItem> Members { get; set; } = new List<TeamMemberItem>();
     }
 
@@ -167,6 +169,8 @@ namespace UserTeamRoleInspector.Core
         public string TeamName { get; set; }
         public Guid BusinessUnitId { get; set; }
         public string BusinessUnitName { get; set; }
+        /// <summary>Whether Microsoft Entra ID decides who its members are.</summary>
+        public bool IsGroupTeam { get; set; }
 
         public List<TeamRoleItem> Roles { get; set; } = new List<TeamRoleItem>();
         public List<TeamMemberItem> Members { get; set; } = new List<TeamMemberItem>();

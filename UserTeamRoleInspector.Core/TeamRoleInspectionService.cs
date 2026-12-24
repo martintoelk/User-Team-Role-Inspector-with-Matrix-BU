@@ -166,12 +166,14 @@ namespace UserTeamRoleInspector.Core
             }
         }
 
+        private static bool IsGroupTeam(team_type? teamType) => teamType == team_type.Sicherheitsgruppe || teamType == team_type.OfficeGruppe;
+
         /// <summary>Everything the inspector shows for one selected team: its own roles
         /// (<c>teamroles</c>) and its member users (<c>teammembership</c>). The team-mode
         /// counterpart of <see cref="GetAssignments"/>.</summary>
         public TeamDetailResult GetTeamDetail(Guid teamId)
         {
-            var columns = new ColumnSet(Team.Fields.Name, Team.Fields.BusinessUnitId);
+            var columns = new ColumnSet(Team.Fields.Name, Team.Fields.BusinessUnitId, Team.Fields.TeamType);
             var team = _service.Retrieve(Team.EntityLogicalName, teamId, columns).ToEntity<Team>();
 
             var result = new TeamDetailResult
@@ -179,7 +181,8 @@ namespace UserTeamRoleInspector.Core
                 TeamId = team.Id,
                 TeamName = team.Name,
                 BusinessUnitId = team.BusinessUnitId?.Id ?? Guid.Empty,
-                BusinessUnitName = team.BusinessUnitId?.Name ?? string.Empty
+                BusinessUnitName = team.BusinessUnitId?.Name ?? string.Empty,
+                IsGroupTeam = IsGroupTeam(team.TeamType)
             };
 
             result.Roles.AddRange(GetTeamRoles(teamId));
@@ -294,6 +297,7 @@ namespace UserTeamRoleInspector.Core
                         BusinessUnitId = t.BusinessUnitId?.Id ?? Guid.Empty,
                         BusinessUnitName = t.BusinessUnitId?.Name ?? string.Empty,
                         TeamType = GetTeamTypeLabel(t.TeamType),
+                        IsGroupTeam = IsGroupTeam(t.TeamType),
                         Members = GetTeamMembers(t.Id)
                     })
                     .ToList()

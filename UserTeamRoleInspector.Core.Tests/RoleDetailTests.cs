@@ -63,11 +63,11 @@ namespace UserTeamRoleInspector.Core.Tests
         {
             var rows = CardRows.ForRole(Detail(_role));
 
-            Assert.Equal("2 users have this role: 1 directly, 2 through teams. 1 of them is disabled.", rows[0].Title);
-            Assert.Equal(new[] { "Users with this role directly 1", "Through team: Empty 0", "Through team: West 2" },
+            Assert.Equal("2 users have this role: 1 directly, 2 through 2 teams. 1 of them is disabled.", CardRows.Holders(Detail(_role)));
+            Assert.Equal(new[] { "Users with this role directly 1", "Through team Empty 0", "Through team West 2" },
                 rows.Where(r => r.Kind == CardRowKind.Section).Select(r => $"{r.Title} {r.Count}"));
             Assert.Contains(rows, r => r.Spoken == "Adam, through team West, business unit Sales, disabled");
-            Assert.Equal("0 users have this role.", CardRows.ForRole(Detail(_unused))[0].Title);
+            Assert.Equal("0 users have this role.", CardRows.Holders(Detail(_unused)));
         }
 
         [Fact]
