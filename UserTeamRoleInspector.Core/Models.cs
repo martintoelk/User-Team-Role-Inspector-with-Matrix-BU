@@ -111,6 +111,12 @@ namespace UserTeamRoleInspector.Core
     }
 
     /// <summary>One row in the role picker. Every business unit's copy of a role is a role of its own.</summary>
+    public class SolutionItem
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; }
+    }
+
     public class RoleItem : IRecord
     {
         public Guid Id { get; set; }
@@ -119,6 +125,9 @@ namespace UserTeamRoleInspector.Core
         public string Name { get; set; }
         public Guid BusinessUnitId { get; set; }
         public string BusinessUnitName { get; set; }
+
+        /// <summary>The solutions it is in, without the Default one. Null if they could not be read.</summary>
+        public IReadOnlyList<SolutionItem> Solutions { get; set; }
 
         /// <summary>Users who have it directly.</summary>
         public int UserCount { get; set; }

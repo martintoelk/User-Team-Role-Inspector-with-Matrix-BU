@@ -297,7 +297,11 @@ namespace UserTeamRoleInspector
         private static readonly Mode[] Modes = { Mode.User, Mode.Team, Mode.Role };
         private readonly Desk _desk;
         private readonly Segments _modes;
+        private const string AllSolutions = "All solutions";
+        /// <summary>With more solutions than this, the menu becomes a search.</summary>
+        private const int MenuLimit = 12;
         private readonly FilterButton _order = new FilterButton { IsShown = true };
+        private readonly FilterButton _solution = new FilterButton();
         private readonly RecordList _list;
 
         public RecordPane(Desk desk) : base(Look.Ground)
@@ -317,7 +321,8 @@ namespace UserTeamRoleInspector
                     }, isChecked: order == _desk.Order);
                 menu.Show(_order, new Point(0, _order.Height + this.Px(2)));
             };
-            Build(_modes, _order, _list);
+            _solution.Click += (s, e) => AskSolution();
+            Build(_modes, _order, _solution, _list);
         }
 
         public event Action<Mode> Opened;
@@ -325,6 +330,29 @@ namespace UserTeamRoleInspector
         public event Action<IRecord> Picked;
 
         protected override Control List => _list;
+
+        private void AskSolution()
+        {
+            void Pick(SolutionItem solution)
+            {
+                _desk.Solution = solution;
+                ShowRows();
+            }
+            var all = _desk.Solutions;
+            if (all?.Count > MenuLimit)
+            {
+                var none = new SolutionItem { Name = AllSolutions };
+                var found = Finder.Ask(FindForm(), "Search all solutions", query => new[] { none }.Concat(all).Where(one => MirrorModel.WordsIn(query).All(word => MirrorModel.Has(one.Name, word)))
+                    .Select(one => new Found(one.Name, one.Id == (_desk.Solution?.Id ?? Guid.Empty) ? "chosen" : "", one)).ToList());
+                if (found != null) Pick(found.Value == none ? null : (SolutionItem)found.Value);
+                return;
+            }
+            var menu = new Menu();
+            if (all == null) menu.AddTitle("The solutions could not be read.");
+            menu.Add(AllSolutions, () => Pick(null), isChecked: _desk.Solution == null);
+            foreach (var one in all ?? new SolutionItem[0]) menu.Add(one.Name, () => Pick(one), isChecked: one.Id == _desk.Solution?.Id);
+            menu.Show(_solution, new Point(0, _solution.Height + this.Px(2)));
+        }
 
         protected override void OnFind(string text)
         {
@@ -342,6 +370,8 @@ namespace UserTeamRoleInspector
             Find.Say(!hasList ? $"Search {noun}s" : visible == all ? $"Search {all:N0} {noun}s" : $"Search {visible:N0} of {all:N0} {noun}s", $"Search {noun}s");
             _order.Say(_desk.Order.Name, _desk.Order == Desk.OrdersOf(_desk.Mode)[0] ? null : _desk.Order.Name);
             _order.AccessibleName = "Order: " + _desk.Order.Name;
+            _solution.IsShown = _solution.Visible = hasList && _desk.Solutions?.Count != 0;
+            _solution.Say(AllSolutions, _desk.Solution?.Name);
             _list.AccessibleName = noun == "user" ? "Users" : noun == "team" ? "Teams" : "Roles";
             _list.Fill();
             SayNone(_list.VirtualListSize > 0 ? "" : hasList ? $"No {noun} matches the search or filters." : $"Click Load / Refresh to read the {noun}s.");
@@ -353,10 +383,23 @@ namespace UserTeamRoleInspector
             base.OnLayout(e);
             if (_list == null || Width < 40) return;
             int edge = this.Px(12), gap = this.Px(8), line = this.Px(32), top = PlaceTop();
-            var isWrapped = Width - 2 * edge - _order.Wanted - gap < this.Px(170);
-            Find.SetBounds(edge, top, Width - 2 * edge - (isWrapped ? 0 : _order.Wanted + gap), line);
+            var filters = _solution.IsShown ? new[] { _solution, _order } : new[] { _order };
+            var wanted = filters.Sum(filter => filter.Wanted + gap);
+            // Beside the search if there is room, otherwise in a line of their own.
+            var isWrapped = Width - 2 * edge - wanted < this.Px(170);
+            Find.SetBounds(edge, top, Width - 2 * edge - (isWrapped ? 0 : wanted), line);
             if (isWrapped) top += line + this.Px(6);
-            _order.SetBounds(isWrapped ? edge : Find.Right + gap, top, Math.Min(_order.Wanted, Width - 2 * edge), line);
+            var left = isWrapped ? edge : Find.Right + gap;
+            foreach (var filter in filters)
+            {
+                if (left > edge && left + filter.Wanted > Width - edge)
+                {
+                    left = edge;
+                    top += line + this.Px(6);
+                }
+                filter.SetBounds(left, top, Math.Min(filter.Wanted, Width - 2 * edge), line);
+                left = filter.Right + gap;
+            }
             top += line + this.Px(6);
             PlaceNone(top);
             _list.SetBounds(this.Px(6), top, Width - this.Px(8), Math.Max(this.Px(30), Height - top - this.Px(4)));

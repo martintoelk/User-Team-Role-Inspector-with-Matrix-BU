@@ -65,6 +65,40 @@ namespace UserTeamRoleInspector.Core.Tests
         }
 
         [Fact]
+        public void ASolution_ShowsOnlyItsRoles_ButNeverHidesTheChosenOne_AndIsGoneWithTheNextList()
+        {
+            var crm = new SolutionItem { Id = Guid.NewGuid(), Name = "CRM" };
+            RoleItem Role(string name, params SolutionItem[] solutions) => new RoleItem { Id = Guid.NewGuid(), Name = name, UserCount = 1, Solutions = solutions };
+            RoleItem inside = Role("Inside", crm), outside = Role("Outside");
+            var desk = new Desk();
+            void Load(params RoleItem[] roles) => desk.Loaded(Mode.Role, roles, new BusinessUnitItem[0], null);
+            desk.Open(Mode.Role);
+            Load(inside, outside);
+            Assert.Same(crm, Assert.Single(desk.Solutions));
+
+            desk.Solution = crm;
+            Assert.Equal(new[] { inside }, desk.Rows());
+            desk.ReadStarts(outside);
+            Assert.Equal(new[] { inside, outside }, desk.Rows());
+            // A refresh keeps it as long as it is there.
+            desk.LoadStarts();
+            Load(inside, outside);
+            Assert.Equal(new[] { inside }, desk.Rows());
+            Load(outside);
+            Assert.Null(desk.Solution);
+            Load(new RoleItem { Id = Guid.NewGuid(), Name = "Unknown", UserCount = 1 });
+            Assert.Null(desk.Solutions);
+
+            Load(inside);
+            desk.Solution = crm;
+            desk.Open(Mode.Role);
+            Assert.Null(desk.Solution);
+            desk.Solution = crm;
+            desk.Switched();
+            Assert.Null(desk.Solution);
+        }
+
+        [Fact]
         public void ItSaysWhatItWaitsFor_AndWhatIsMissingToGiveRoles()
         {
             var desk = With(Mode.User, Mode.Role);
