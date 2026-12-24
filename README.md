@@ -52,6 +52,22 @@ plugin.
   Business Units as pills, the team's own marked **(own)** — followed by a **Team
   members** band listing the member users, each disabled member carrying a `disabled` pill.
 
+### Export
+
+**Export** in the toolbar saves a CSV file for Excel. It works once a list is loaded.
+
+| File | One row per | Columns |
+|------|-------------|---------|
+| **Roles of all users** | assignment, direct or through a team | User, User Name, Business Unit, Disabled, Role, Role Business Unit, Assigned, Team, Team Business Unit, Team Type |
+| **Roles of all teams** | assignment | Team, Business Unit, Team Type, Role, Role Business Unit |
+| **Business unit hierarchy** | business unit, in the order of the tree | Path, Level, Business Unit, Parent Business Unit, Disabled, Enabled Users, Disabled Users, Teams |
+
+- Everything is read again and the filters don't matter: disabled users and all kinds of teams are in it.
+- Users and teams without a role have one row with **(no roles)**. **(not readable)** marks a role, team or parent
+  that your privileges hide.
+- If Excel shows everything in one column, use **Data > From Text/CSV**.
+- The files hold names and sign-in names of people. Store and share them accordingly.
+
 ### In both modes
 
 - The status bar always names the **environment** you are connected to. After switching to another
@@ -143,6 +159,7 @@ See `CONTEXT.md` for the full glossary; the short version:
 |------|---------|
 | `UserTeamRoleInspector.Core/TeamRoleInspectionService.cs` | Query/aggregation logic (direct + team-derived roles for User mode, team roles + members for Team mode), depends only on `IOrganizationService` |
 | `UserTeamRoleInspector.Core/Models.cs` | `UserItem`, `Assignment`, `UserRoleInspectionResult`, `AssignmentSource`, `TeamItem`, `TeamRoleItem`, `TeamMemberItem`, `TeamDetailResult` |
+| `UserTeamRoleInspector.Core/ExportTable.cs` | The exported table and how it becomes a CSV file; no library needed |
 | `UserTeamRoleInspector.Core/ToolSession.cs` | State machine: which connection the rows belong to and which read may run or be shown |
 | `UserTeamRoleInspector.Core/CardRows.cs` | What the card view shows and what a screen reader says for each row; keyboard movement between rows |
 | `UserTeamRoleInspector.Core/RoleHandoff.cs` | Reader for the payload the Role Assigner hands over the message bus |

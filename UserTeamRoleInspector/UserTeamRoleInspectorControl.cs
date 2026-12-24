@@ -2,7 +2,10 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Windows.Forms;
 using UserTeamRoleInspector.Core;
 using XrmToolBox.Extensibility;
@@ -109,6 +112,15 @@ namespace UserTeamRoleInspector
 
         private void tsbLoad_Click(object sender, EventArgs e) =>
             ExecuteMethod(LoadList);
+
+        private void tsmExportUsers_Click(object sender, EventArgs e) =>
+            ExecuteMethod(ExportUsers);
+
+        private void tsmExportTeams_Click(object sender, EventArgs e) =>
+            ExecuteMethod(ExportTeams);
+
+        private void tsmExportBusinessUnits_Click(object sender, EventArgs e) =>
+            ExecuteMethod(ExportBusinessUnits);
 
         private void txtUserFilter_TextChanged(object sender, EventArgs e) => PopulateList();
 
@@ -278,7 +290,7 @@ namespace UserTeamRoleInspector
                 return;
             }
 
-            if (_session.Job == SessionJob.Load) return;   // comes back here when it ends
+            if (_session.Job == SessionJob.Load || _session.Job == SessionJob.Read) return;   // comes back here when it ends
 
             SwitchMode(mode);   // no-op when already in that mode
 
@@ -370,6 +382,56 @@ namespace UserTeamRoleInspector
             Run(SessionJob.Detail, $"roles of {team.Name}", service => service.GetTeamDetail(team.Id), PopulateTeamDetail);
         }
 
+        // Each reads everything again, because the lists can be old and don't hold the roles. Passed to
+        // ExecuteMethod, so none may get an overload.
+
+        private void ExportUsers() => Export("Roles of all users", service => service.ExportUsers(),
+            table => $"{table.RecordCount:N0} users with {table.AssignmentCount:N0} role assignments were saved.",
+            " Members of Microsoft Entra group teams only appear once they have used this environment.");
+
+        private void ExportTeams() => Export("Roles of all teams", service => service.ExportTeams(),
+            table => $"{table.RecordCount:N0} teams with {table.AssignmentCount:N0} role assignments were saved.");
+
+        private void ExportBusinessUnits() => Export("Business unit hierarchy", service => service.ExportBusinessUnits(),
+            table => $"{table.RecordCount:N0} business units were saved.");
+
+        private void Export(string name, Func<TeamRoleInspectionService, ExportTable> read, Func<ExportTable, string> count, string note = "")
+        {
+            var environment = EnvironmentName;
+            Run(SessionJob.Read, char.ToLowerInvariant(name[0]) + name.Substring(1), read, table => Save(table,
+                ExportTable.FileName(name, environment, DateTime.Now),
+                $"{count(table)}\r\n\r\nOnly what you may read is in the file.{note}"));
+        }
+
+        private void Save(ExportTable table, string fileName, string done)
+        {
+            var path = AskWhereToSave(fileName);
+            while (path != null)
+            {
+                try
+                {
+                    // With the mark at the start, because Excel takes the file for ANSI without it.
+                    File.WriteAllText(path, table.ToCsv(CultureInfo.CurrentCulture.TextInfo.ListSeparator), new UTF8Encoding(true));
+                    MessageBox.Show(this, $"{done}\r\n\r\n{path}", "Export saved", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                {
+                    // Usually the last export, still open in Excel.
+                    if (MessageBox.Show(this, $"The file could not be saved.\r\n\r\n{e.Message}", "Export failed",
+                            MessageBoxButtons.RetryCancel, MessageBoxIcon.Error) != DialogResult.Retry) return;
+                    path = AskWhereToSave(Path.GetFileName(path));
+                }
+            }
+        }
+
+        /// <summary>The chosen path, or null if the user cancels. A field, because a test rig can't answer a file dialog.</summary>
+        private Func<string, string> AskWhereToSave = fileName =>
+        {
+            using (var dialog = new SaveFileDialog { FileName = fileName, Filter = "CSV file (*.csv)|*.csv", DefaultExt = "csv" })
+                return dialog.ShowDialog() == DialogResult.OK ? dialog.FileName : null;
+        };
+
         /// <summary>
         /// Every read goes through here. <paramref name="show"/> only runs if the connection is still
         /// the same and, for a detail, nothing newer was started. <paramref name="what"/> is what is
@@ -388,11 +450,13 @@ namespace UserTeamRoleInspector
             // Taken here and not in Work: by the time the worker runs, Service may be another one.
             var service = new TeamRoleInspectionService(Service);
 
-            if (_session.Job == SessionJob.Detail && job == SessionJob.Load) Deselect();
+            // The others lock the screen, and drop a detail that is still being read.
+            var locks = job != SessionJob.Detail;
+            if (_session.Job == SessionJob.Detail && locks) Deselect();
             _session.TryStart(job, out var ticket);
             var mode = _mode;
             var environment = string.IsNullOrEmpty(ConnectionDetail?.ConnectionName) ? "" : " from " + ConnectionDetail.ConnectionName;
-            if (job == SessionJob.Load) SetLocked(true);
+            if (locks) SetLocked(true);
 
             WorkAsync(new WorkAsyncInfo
             {
@@ -404,7 +468,7 @@ namespace UserTeamRoleInspector
 
                     var switched = !_session.IsValid(ticket);
                     var usable = _session.End(ticket, succeeded: args.Error == null);
-                    if (job == SessionJob.Load) SetLocked(false);
+                    if (locks) SetLocked(false);
 
                     if (usable)
                     {
@@ -419,12 +483,17 @@ namespace UserTeamRoleInspector
                             ShowNote($"The {what} could not be read. Select the row again to retry.");
                         }
                         // Another list failing says nothing about the one the handoff needs.
-                        else if (_pendingHandoff != null && ModeFor(_pendingHandoff) == mode) _pendingHandoff = null;
+                        else if (job == SessionJob.Load && _pendingHandoff != null && ModeFor(_pendingHandoff) == mode) _pendingHandoff = null;
                         MessageBox.Show(this, $"The {what} could not be loaded{environment}.\r\n\r\n{args.Error.Message}", "Load failed",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
+                    else if (job == SessionJob.Read)
+                    {
+                        MessageBox.Show(this, "The connection was switched while the export was being read, so nothing was saved.", "Export stopped",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
 
-                    if (job != SessionJob.Load) return;
+                    if (!locks) return;
                     if (_loadNext)
                     {
                         _loadNext = false;
@@ -668,6 +737,7 @@ namespace UserTeamRoleInspector
             var total = isUsers ? _allUsers.Count : _allTeams.Count;
             var empty = lbUsers.Items.Count > 0 || _session.Job == SessionJob.Load ? "" : WhyEmpty();
 
+            tsbExport.Enabled = _session.Phase == SessionPhase.Ready;
             lblEmpty.Text = empty;
             lblEmpty.Visible = empty.Length > 0;
             lbUsers.AccessibleDescription = empty;

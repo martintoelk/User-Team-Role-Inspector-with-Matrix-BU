@@ -10,6 +10,10 @@ namespace UserTeamRoleInspector
     {
         private ToolStrip toolStrip;
         private ToolStripButton tsbLoad;
+        private ToolStripDropDownButton tsbExport;
+        private ToolStripMenuItem tsmExportUsers;
+        private ToolStripMenuItem tsmExportTeams;
+        private ToolStripMenuItem tsmExportBusinessUnits;
 
         private TableLayoutPanel mainLayout;
 
@@ -52,6 +56,10 @@ namespace UserTeamRoleInspector
         {
             this.toolStrip = new ToolStrip();
             this.tsbLoad = new ToolStripButton();
+            this.tsbExport = new ToolStripDropDownButton();
+            this.tsmExportUsers = new ToolStripMenuItem();
+            this.tsmExportTeams = new ToolStripMenuItem();
+            this.tsmExportBusinessUnits = new ToolStripMenuItem();
 
             this.mainLayout = new TableLayoutPanel();
 
@@ -101,7 +109,19 @@ namespace UserTeamRoleInspector
             this.tsbLoad.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
             this.tsbLoad.Click += new System.EventHandler(this.tsbLoad_Click);
 
-            this.toolStrip.Items.AddRange(new ToolStripItem[] { this.tsbLoad });
+            this.tsbExport.DisplayStyle = ToolStripItemDisplayStyle.Text;
+            this.tsbExport.Enabled = false;
+            this.tsbExport.Text = "Export";
+            this.tsbExport.ToolTipText = "Saves a CSV file for Excel. It holds everything you may read, also what is hidden or ignored here.";
+            this.tsmExportUsers.Text = "Roles of all users...";
+            this.tsmExportUsers.Click += new System.EventHandler(this.tsmExportUsers_Click);
+            this.tsmExportTeams.Text = "Roles of all teams...";
+            this.tsmExportTeams.Click += new System.EventHandler(this.tsmExportTeams_Click);
+            this.tsmExportBusinessUnits.Text = "Business unit hierarchy...";
+            this.tsmExportBusinessUnits.Click += new System.EventHandler(this.tsmExportBusinessUnits_Click);
+            this.tsbExport.DropDownItems.AddRange(new ToolStripItem[] { this.tsmExportUsers, this.tsmExportTeams, this.tsmExportBusinessUnits });
+
+            this.toolStrip.Items.AddRange(new ToolStripItem[] { this.tsbLoad, this.tsbExport });
             this.toolStrip.Location = new System.Drawing.Point(0, 0);
             this.toolStrip.GripStyle = ToolStripGripStyle.Hidden;
             this.toolStrip.TabStop = true;

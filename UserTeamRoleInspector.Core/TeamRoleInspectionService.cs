@@ -523,6 +523,157 @@ namespace UserTeamRoleInspector.Core
             return list;
         }
 
+        /// <summary>
+        /// Every role of every user, direct and through teams, read in one query per table however many
+        /// users there are. Not narrowed by anything on screen, so disabled users and all kinds of teams
+        /// are in it.
+        /// </summary>
+        public ExportTable ExportUsers()
+        {
+            var users = ReadAll<SystemUser>(SystemUser.EntityLogicalName, SystemUser.Fields.SystemUserId,
+                SystemUser.Fields.FullName, SystemUser.Fields.DomainName, SystemUser.Fields.BusinessUnitId, SystemUser.Fields.IsDisabled);
+            var teams = ReadTeams().ToDictionary(t => t.Id);
+            var roles = ReadRoles();
+            var teamRoles = ReadTeamRoles();
+            var direct = ReadAll<SystemUserRoles>(SystemUserRoles.EntityLogicalName, SystemUserRoles.Fields.SystemUserRoleId,
+                    SystemUserRoles.Fields.SystemUserId, SystemUserRoles.Fields.RoleId)
+                .ToLookup(r => r.SystemUserId.GetValueOrDefault(), r => r.RoleId.GetValueOrDefault());
+            var memberships = ReadAll<TeamMembership>(TeamMembership.EntityLogicalName, TeamMembership.Fields.TeamMembershipId,
+                    TeamMembership.Fields.SystemUserId, TeamMembership.Fields.TeamId)
+                .ToLookup(m => m.SystemUserId.GetValueOrDefault(), m => m.TeamId.GetValueOrDefault());
+
+            var export = new ExportTable("User", "User Name", "Business Unit", "Disabled",
+                "Role", "Role Business Unit", "Assigned", "Team", "Team Business Unit", "Team Type") { RecordCount = users.Count };
+            foreach (var user in users.OrderBy(u => u.FullName, StringComparer.OrdinalIgnoreCase).ThenBy(u => u.DomainName, StringComparer.OrdinalIgnoreCase))
+            {
+                var rows = direct[user.Id].Select(roleId => Held(roleId, "Direct", "", "", ""))
+                    .Concat(memberships[user.Id].SelectMany(teamId => teamRoles[teamId].Select(roleId =>
+                    {
+                        teams.TryGetValue(teamId, out var team);
+                        return Held(roleId, "Through team", team == null ? ExportTable.NotReadable : team.Name,
+                            team?.BusinessUnitId?.Name, team == null ? "" : GetTeamTypeLabel(team.TeamType));
+                    })))
+                    .OrderBy(r => r[2], StringComparer.Ordinal) // "Direct" first
+                    .ThenBy(r => r[3], StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(r => r[0], StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(r => r[1], StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                export.AssignmentCount += rows.Count;
+                if (rows.Count == 0) rows.Add(new[] { ExportTable.NoRoles, "", "", "", "", "" });
+
+                var start = new[] { user.FullName, user.DomainName, user.BusinessUnitId?.Name, user.IsDisabled == true ? "Yes" : "No" };
+                export.Rows.AddRange(rows.Select(r => start.Concat(r).ToArray()));
+            }
+            return export;
+
+            string[] Held(Guid roleId, string assigned, string team, string teamBusinessUnit, string teamType)
+            {
+                roles.TryGetValue(roleId, out var role);
+                return new[] { role == null ? ExportTable.NotReadable : role.Name, role?.BusinessUnitId?.Name, assigned, team, teamBusinessUnit, teamType };
+            }
+        }
+
+        /// <summary>Every role of every team, also of the kinds of teams that the list ignores.</summary>
+        public ExportTable ExportTeams()
+        {
+            var teams = ReadTeams();
+            var roles = ReadRoles();
+            var teamRoles = ReadTeamRoles();
+
+            var export = new ExportTable("Team", "Business Unit", "Team Type", "Role", "Role Business Unit") { RecordCount = teams.Count };
+            foreach (var team in teams.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.BusinessUnitId?.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                var rows = teamRoles[team.Id]
+                    .Select(roleId => roles.TryGetValue(roleId, out var role)
+                        ? new[] { role.Name, role.BusinessUnitId?.Name }
+                        : new[] { ExportTable.NotReadable, "" })
+                    .OrderBy(r => r[0], StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(r => r[1], StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                export.AssignmentCount += rows.Count;
+                if (rows.Count == 0) rows.Add(new[] { ExportTable.NoRoles, "" });
+
+                var start = new[] { team.Name, team.BusinessUnitId?.Name, GetTeamTypeLabel(team.TeamType) };
+                export.Rows.AddRange(rows.Select(r => start.Concat(r).ToArray()));
+            }
+            return export;
+        }
+
+        /// <summary>
+        /// Every business unit below its parent, in the order of a tree, with how many users and teams are
+        /// straight in it. The path repeats the names from the top, so that the file can be sorted and
+        /// filtered without losing where a business unit belongs.
+        /// </summary>
+        public ExportTable ExportBusinessUnits()
+        {
+            var units = ReadAll<BusinessUnit>(BusinessUnit.EntityLogicalName, BusinessUnit.Fields.BusinessUnitId,
+                BusinessUnit.Fields.Name, BusinessUnit.Fields.ParentBusinessUnitId, BusinessUnit.Fields.IsDisabled);
+            var users = ReadAll<SystemUser>(SystemUser.EntityLogicalName, SystemUser.Fields.SystemUserId,
+                    SystemUser.Fields.BusinessUnitId, SystemUser.Fields.IsDisabled)
+                .ToLookup(u => u.BusinessUnitId?.Id ?? Guid.Empty, u => u.IsDisabled == true);
+            var teams = ReadTeams().ToLookup(t => t.BusinessUnitId?.Id ?? Guid.Empty);
+
+            var known = new HashSet<Guid>(units.Select(u => u.Id));
+            // A business unit whose parent the caller may not read starts a tree of its own.
+            var children = units.ToLookup(u => u.ParentBusinessUnitId != null && known.Contains(u.ParentBusinessUnitId.Id) ? u.ParentBusinessUnitId.Id : Guid.Empty);
+
+            var export = new ExportTable("Path", "Level", "Business Unit", "Parent Business Unit", "Disabled",
+                "Enabled Users", "Disabled Users", "Teams") { RecordCount = units.Count };
+            Add(Guid.Empty, "", 1);
+            return export;
+
+            void Add(Guid parentId, string parentPath, int level)
+            {
+                foreach (var unit in children[parentId].OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    var parent = unit.ParentBusinessUnitId;
+                    var path = (parent != null && level == 1 ? ExportTable.NotReadable + " > " : parentPath) + unit.Name;
+                    export.Rows.Add(new[]
+                    {
+                        path, level.ToString(), unit.Name, parent?.Name, unit.IsDisabled == true ? "Yes" : "No",
+                        users[unit.Id].Count(isDisabled => !isDisabled).ToString(), users[unit.Id].Count(isDisabled => isDisabled).ToString(),
+                        teams[unit.Id].Count().ToString()
+                    });
+                    Add(unit.Id, path + " > ", level + 1);
+                }
+            }
+        }
+
+        private List<Team> ReadTeams() =>
+            ReadAll<Team>(Team.EntityLogicalName, Team.Fields.TeamId, Team.Fields.Name, Team.Fields.BusinessUnitId, Team.Fields.TeamType);
+
+        private Dictionary<Guid, Role> ReadRoles() =>
+            ReadAll<Role>(Role.EntityLogicalName, Role.Fields.RoleId, Role.Fields.Name, Role.Fields.BusinessUnitId).ToDictionary(r => r.Id);
+
+        /// <summary>The role ids of each team.</summary>
+        private ILookup<Guid, Guid> ReadTeamRoles() =>
+            ReadAll<TeamRoles>(TeamRoles.EntityLogicalName, TeamRoles.Fields.TeamRoleId, TeamRoles.Fields.TeamId, TeamRoles.Fields.RoleId)
+                .ToLookup(r => r.TeamId.GetValueOrDefault(), r => r.RoleId.GetValueOrDefault());
+
+        /// <summary>All rows of a table. In the order of its key, because only a unique order pages without gaps.</summary>
+        private List<T> ReadAll<T>(string table, string key, params string[] columns) where T : Entity
+        {
+            var query = new QueryExpression(table)
+            {
+                ColumnSet = new ColumnSet(columns),
+                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
+            };
+            query.AddOrder(key, OrderType.Ascending);
+
+            var list = new List<T>();
+            EntityCollection ec;
+            do
+            {
+                ec = _service.RetrieveMultiple(query);
+                list.AddRange(ec.Entities.Select(e => e.ToEntity<T>()));
+                query.PageInfo.PageNumber++;
+                query.PageInfo.PagingCookie = ec.PagingCookie;
+            }
+            while (ec.MoreRecords);
+
+            return list;
+        }
+
         private static T GetAliased<T>(Entity entity, string alias, string attribute)
         {
             var key = alias + "." + attribute;
