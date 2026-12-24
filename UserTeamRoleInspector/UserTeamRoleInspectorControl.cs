@@ -400,7 +400,7 @@ namespace UserTeamRoleInspector
                 Work = (worker, args) => args.Result = read(service),
                 PostWorkCallBack = args =>
                 {
-                    if (!_session.IsCurrent(ticket)) return;
+                    if (IsDisposed || !_session.IsCurrent(ticket)) return;
 
                     var switched = !_session.IsValid(ticket);
                     var usable = _session.End(ticket, succeeded: args.Error == null);
@@ -416,7 +416,7 @@ namespace UserTeamRoleInspector
                         if (job == SessionJob.Detail)
                         {
                             Deselect();
-                            cardList.SetRows(new[] { CardRow.Note($"The {what} could not be read. Select the row again to retry.") });
+                            ShowNote($"The {what} could not be read. Select the row again to retry.");
                         }
                         // Another list failing says nothing about the one the handoff needs.
                         else if (_pendingHandoff != null && ModeFor(_pendingHandoff) == mode) _pendingHandoff = null;
@@ -441,10 +441,15 @@ namespace UserTeamRoleInspector
         // WorkAsync shows a message but leaves the controls usable.
         private void SetLocked(bool locked)
         {
+            if (locked) _focused = ActiveControl;
             toolStrip.Enabled = !locked;
             mainLayout.Enabled = !locked;
+            // Disabling the panel took the focus from the list or button that had it. Another tool keeps it.
+            if (!locked && _focused?.CanFocus == true && FindForm()?.ContainsFocus == true) _focused.Focus();
             UpdateStatus();
         }
+
+        private Control _focused;
 
         private void Deselect()
         {
@@ -577,7 +582,7 @@ namespace UserTeamRoleInspector
         {
             dgvDirect.Rows.Clear();
             dgvTeam.Rows.Clear();
-            cardList.SetRows(new[] { CardRow.Note(note) });
+            ShowNote(note);
             cardList.AccessibleName = name;
 
             lblName.Text = name;
@@ -585,6 +590,15 @@ namespace UserTeamRoleInspector
             lblDisabledBadge.Visible = isDisabled;
             lblDirectTile.Visible = false;
             lblTeamTile.Visible = false;
+        }
+
+        /// <summary>Instead of rows, in the cards and in the grid.</summary>
+        private void ShowNote(string note)
+        {
+            cardList.SetRows(new[] { CardRow.Note(note) });
+            lblGridNote.Text = note;
+            lblGridNote.Visible = note.Length > 0;
+            dgvDirect.AccessibleDescription = note;
         }
 
         private void ShowCounts(string own, string derived)
@@ -666,6 +680,9 @@ namespace UserTeamRoleInspector
             var isUsers = _mode == PickerMode.Users;
             if (!_loaded.Contains(_mode))
                 return (_changedTo == null ? "" : $"The connection changed to {_changedTo}. ") + $"Click \"{tsbLoad.Text}\".";
+            if (isUsers && chkHideDisabled.Checked && !string.IsNullOrWhiteSpace(txtUserFilter.Text) &&
+                _allUsers.Any(u => Match(txtUserFilter.Text.Trim(), u.Name, u.BusinessUnitName)))
+                return "Only disabled users match the search, and disabled users are hidden.";
             if (!string.IsNullOrWhiteSpace(txtUserFilter.Text))
                 return $"No {(isUsers ? "user" : "team")} matches the search.";
             if (isUsers && _allUsers.Count > 0)

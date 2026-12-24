@@ -24,6 +24,7 @@ namespace UserTeamRoleInspector
         private CheckBox chkIgnoreAccessTeams;
         private ListView lbUsers;
         private Label lblEmpty;
+        private Label lblGridNote;
 
         private Panel detailCard;
         private Label lblName;
@@ -65,6 +66,7 @@ namespace UserTeamRoleInspector
             this.chkIgnoreAccessTeams = new CheckBox();
             this.lbUsers = new ListView();
             this.lblEmpty = new Label();
+            this.lblGridNote = new Label();
 
             this.detailCard = new Panel();
             this.lblName = new Label();
@@ -184,14 +186,7 @@ namespace UserTeamRoleInspector
 
             // Says inside the empty list why it is empty. The status bar says it too, for screen readers.
             var listHost = new Panel { Dock = DockStyle.Fill, TabIndex = 5 };
-            this.lblEmpty.Bounds = new Rectangle(3, 40, listHost.ClientSize.Width - 6, 60);
-            this.lblEmpty.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            this.lblEmpty.TextAlign = ContentAlignment.TopCenter;
-            this.lblEmpty.Padding = new Padding(8, 0, 8, 0);
-            this.lblEmpty.BackColor = SystemColors.Window;
-            this.lblEmpty.ForeColor = SystemColors.WindowText;
-            // In front of the list, next to it and not in it: a ListView paints over its own children.
-            listHost.Controls.Add(this.lblEmpty);
+            ConfigureEmptyLabel(this.lblEmpty, listHost);
             listHost.Controls.Add(this.lbUsers);
 
             var listPanel = new Panel { Dock = DockStyle.Fill, TabIndex = 0 };
@@ -269,8 +264,13 @@ namespace UserTeamRoleInspector
             this.dgvDirect.Dock = DockStyle.Fill;
             ConfigureGrid(this.dgvDirect, "Role", "Role Business Unit");
 
+            // Says what the cards say in a row: that roles are being read, or why there are none.
+            var directHost = new Panel { Dock = DockStyle.Fill };
+            ConfigureEmptyLabel(this.lblGridNote, directHost);
+            directHost.Controls.Add(this.dgvDirect);
+
             var directPanel = new Panel { Dock = DockStyle.Fill };
-            directPanel.Controls.Add(this.dgvDirect);
+            directPanel.Controls.Add(directHost);
             directPanel.Controls.Add(this.lblDirectHeader);
             this.gridsSplit.Panel1.Controls.Add(directPanel);
 
@@ -326,6 +326,18 @@ namespace UserTeamRoleInspector
             this.PerformLayout();
         }
 
+        /// <summary>A text inside an empty list. In front of it, not in it: a ListView paints over its own children.</summary>
+        private static void ConfigureEmptyLabel(Label label, Panel host)
+        {
+            label.Bounds = new Rectangle(3, 40, host.ClientSize.Width - 6, 60);
+            label.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            label.TextAlign = ContentAlignment.TopCenter;
+            label.Padding = new Padding(8, 0, 8, 0);
+            label.BackColor = SystemColors.Window;
+            label.ForeColor = SystemColors.WindowText;
+            host.Controls.Add(label);
+        }
+
         private static void ConfigureGrid(DataGridView grid, params string[] columns)
         {
             grid.ReadOnly = true;
@@ -350,7 +362,8 @@ namespace UserTeamRoleInspector
 
         /// <summary>
         /// The first two columns are names and share the room that the others leave. If that is not
-        /// enough, the third gives way: the team type, which the tooltip has as well.
+        /// enough, the third gives way first: the team type, which the tooltip has as well. The names get
+        /// what is left then, so that the last column never ends up outside the list.
         /// </summary>
         private void ConfigureListView(params (string Header, int Width)[] columns)
         {
@@ -374,8 +387,8 @@ namespace UserTeamRoleInspector
             var missing = Math.Min(Math.Max(0, 2 * MinNameWidth - room), Math.Max(0, type - MinOtherWidth));
             columns[2].Width = type - missing;
             room += missing;
-            columns[0].Width = Math.Max(MinNameWidth, Math.Min(room * 54 / 100, room - MinNameWidth));
-            columns[1].Width = Math.Max(MinNameWidth, room - columns[0].Width);
+            columns[0].Width = Math.Max(0, Math.Max(Math.Min(MinNameWidth, room / 2), Math.Min(room * 54 / 100, room - MinNameWidth)));
+            columns[1].Width = Math.Max(0, room - columns[0].Width);
         }
 
         private static void ConfigurePill(PillButton pill, string text, Rectangle bounds)

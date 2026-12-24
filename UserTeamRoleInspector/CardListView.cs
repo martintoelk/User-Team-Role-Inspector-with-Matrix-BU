@@ -518,11 +518,16 @@ namespace UserTeamRoleInspector
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            Focus();
 
+            // Before the focus comes, which may scroll another row to where the pointer is.
             var index = EntryAt(e.Location);
             if (index >= 0) GoTo(index);
+            _focusedByMouse = true;
+            Focus();
+            _focusedByMouse = false;
         }
+
+        private bool _focusedByMouse;
 
         /// <summary>Makes a row the current one, scrolls it into view and tells a screen reader.</summary>
         private void GoTo(int index)
@@ -551,7 +556,7 @@ namespace UserTeamRoleInspector
         {
             base.OnGotFocus(e);
             // Coming in with Tab has to show where the focus is.
-            if (_selectedIndex < 0) GoTo(RowNavigation.Step(_layout.Count, -1, 0));
+            if (_selectedIndex < 0 && !_focusedByMouse) GoTo(RowNavigation.Step(_layout.Count, -1, 0));
             else NotifyCurrentRow();
             Invalidate();
         }
