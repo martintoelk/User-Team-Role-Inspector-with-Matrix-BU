@@ -236,6 +236,14 @@ namespace UserTeamRoleInspector
             cardList.Visible = view == tsbCards;
             gridsSplit.Visible = view == tsbGrid;
             hierarchyList.Visible = view == tsbHierarchy;
+            DeselectGrids();
+        }
+
+        /// <summary>A grid selects its first row when it is filled or shown. That looks chosen although nobody chose it.</summary>
+        private void DeselectGrids()
+        {
+            dgvDirect.ClearSelection();
+            dgvTeam.ClearSelection();
         }
 
         // ------------------------------------------------------------------ Mode switch
@@ -848,6 +856,7 @@ namespace UserTeamRoleInspector
         {
             lblFacts.Text = $"{lblFacts.Text} {facts}".TrimStart();
             ArrangeHead();
+            DeselectGrids();
             lblDirectHeader.Text = $"{DirectTitle}  {own:N0}";
             lblTeamHeader.Text = $"{TeamTitle}  {derived:N0}";
             Say(headline);
@@ -874,13 +883,12 @@ namespace UserTeamRoleInspector
             var team = result.Assignments.Where(a => a.Source == AssignmentSource.Team).ToList();
 
             if (direct.Count > 0 && team.Count > 0) _giveNote = $" Others can be given the {CountOf(direct.Count, "direct role")}.";
+            foreach (var a in direct)
+                dgvDirect.Rows.Add(a.RoleName, Unit(a.RoleBusinessUnitName, a.RoleBusinessUnitId, result.HomeBusinessUnitId));
+            foreach (var a in team)
+                dgvTeam.Rows.Add(a.RoleName, Unit(a.RoleBusinessUnitName, a.RoleBusinessUnitId, result.HomeBusinessUnitId), a.SourceTeamName, a.TeamBusinessUnitName);
             ShowCounts($"{CountOf(direct.Count + team.Count, "role")} of {result.UserName}",
                 $"{CountOf(direct.Count, "direct role")}, {team.Count:N0} through teams.", direct.Count, team.Count);
-
-            foreach (var a in direct)
-                dgvDirect.Rows.Add(a.RoleName, a.RoleBusinessUnitName);
-            foreach (var a in team)
-                dgvTeam.Rows.Add(a.RoleName, a.RoleBusinessUnitName, a.SourceTeamName, a.TeamBusinessUnitName);
 
             cardList.SetRows(CardRows.ForUser(result));
             ShowHierarchy(CardRows.HierarchyForUser(_businessUnits, result), result.HomeBusinessUnitId);
@@ -892,12 +900,11 @@ namespace UserTeamRoleInspector
         {
             ShowHeader(result.TeamName, result.BusinessUnitName, false, "");
             string roles = CountOf(result.Roles.Count, "role"), members = CountOf(result.Members.Count, "member");
-            ShowCounts($"{roles} and {members} of {result.TeamName}", $"{roles}, {members}.", result.Roles.Count, result.Members.Count);
-
             foreach (var r in result.Roles)
-                dgvDirect.Rows.Add(r.RoleName, r.RoleBusinessUnitName);
+                dgvDirect.Rows.Add(r.RoleName, Unit(r.RoleBusinessUnitName, r.RoleBusinessUnitId, result.BusinessUnitId));
             foreach (var m in result.Members)
                 dgvTeam.Rows.Add(m.IsDisabled ? $"{m.Name}  (disabled)" : m.Name);
+            ShowCounts($"{roles} and {members} of {result.TeamName}", $"{roles}, {members}.", result.Roles.Count, result.Members.Count);
 
             cardList.SetRows(CardRows.ForTeam(result));
             ShowHierarchy(CardRows.HierarchyForTeam(_businessUnits, result), result.BusinessUnitId);
@@ -907,14 +914,13 @@ namespace UserTeamRoleInspector
         private void PopulateRoleDetail(RoleDetailResult result)
         {
             ShowHeader(result.RoleName, result.BusinessUnitName, false, "");
-            ShowCounts($"{CountOf(result.AllUsers().Count, "user")} and {CountOf(result.Teams.Count, "team")} with {result.RoleName}",
-                CardRows.Holders(result), result.Users.Count + result.Teams.Sum(t => t.Members.Count), result.Teams.Count);
-
             // One row per way to have the role, so that nobody through two teams looks like an error.
             dgvDirect.Rows.AddRange(result.Users.Select(u => UserCells(u, "Direct"))
                 .Concat(result.Teams.SelectMany(t => t.Members.Select(m => UserCells(m, "Through team " + t.Name)))).ToArray());
             foreach (var t in result.Teams)
                 dgvTeam.Rows.Add(t.Name, t.BusinessUnitName, t.TeamType, t.Members.Count);
+            ShowCounts($"{CountOf(result.AllUsers().Count, "user")} and {CountOf(result.Teams.Count, "team")} with {result.RoleName}",
+                CardRows.Holders(result), result.Users.Count + result.Teams.Sum(t => t.Members.Count), result.Teams.Count);
 
             cardList.SetRows(CardRows.ForRole(result));
             ShowHierarchy(CardRows.HierarchyForRole(_businessUnits, result), result.BusinessUnitId);
@@ -938,6 +944,9 @@ namespace UserTeamRoleInspector
             var home = _businessUnits.FindIndex(u => u.Id == homeId);
             hierarchyList.SetRows(rows, home < 0 ? -1 : rows.Count - _businessUnits.Count + home);
         }
+
+        /// <summary>Marks the record's own business unit in words, like the cards.</summary>
+        private static string Unit(string name, Guid id, Guid ownId) => id == ownId ? name + " (own)" : name;
 
         private static string CountOf(int count, string noun) => CardRows.Count(count, noun, noun + "s");
 

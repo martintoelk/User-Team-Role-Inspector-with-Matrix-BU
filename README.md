@@ -1,7 +1,7 @@
 # Modernized BU Security Role Inspector — XrmToolBox plugin
 
-A **read-only** XrmToolBox plugin with three modes, switched via a **Users | Teams | Roles** toggle
-above the master list:
+A **read-only** XrmToolBox plugin with three modes, switched with the tabs **Users**, **Teams** and
+**Roles** above the list on the left:
 
 - **User mode**: pick a Dataverse user and see every security role they effectively hold —
   assigned straight to them (a **Direct Assignment**), or held because they're a member of a
@@ -23,43 +23,43 @@ plugin.
 
 ### User mode
 
-- **Load / Refresh Users** loads the user list; a text filter above it narrows by name or
+- **Load / Refresh** (F5) loads the list that is open; a text filter above it narrows by name or
   Business Unit, and a **Hide disabled users** checkbox (checked by default) excludes disabled
   users from the list. Both persist across reloads. Each row shows the user's **Business Unit**
   alongside separate **Direct** and **Through teams** role counts.
-- Selecting a user loads their detail: name, **Business Unit**, a **DISABLED** badge for disabled
+- Selecting a user loads their detail: name, **Business Unit**, a **Disabled** badge for disabled
   users, and how many roles they hold directly and through teams. The counts only show once they
   were read, so a missing number never looks like "no roles".
-- **Grid | Cards** toggle switches how the results are shown — switching never re-queries
+- The tabs **Cards**, **Grid** and **Hierarchy** switch how the results are shown — switching never re-queries
   Dataverse, it just re-renders what's already loaded:
   - **Grid** (two stacked grids): **Direct roles** (Role, Role Business Unit) and
     **Roles through teams** (Role, Role Business Unit, Team, Team Business Unit).
   - **Cards** (default view on load): a **Direct roles** band, then one band per source team,
     each with its assignment count. Every role is a single row carrying its Business Units as
-    pills — a role held in three Business Units is one row with three pills, not three rows —
+    tags — a role held in three Business Units is one row with three tags, not three rows —
     and the user's own Business Unit is marked **(own)**.
 
 ### Team mode
 
-- **Load / Refresh Teams** loads the team list; the same text filter narrows by name or
-  Business Unit. **Ignore Agent Teams** and **Ignore Access Teams** are checked by default;
+- The first click on **Teams** loads the team list; the same text filter narrows by name or
+  Business Unit. **Ignore agent teams** and **Ignore access teams** are checked by default;
   agent teams whose description contains `power virtual agents` and Access teams are excluded
   independently. Changing either checkbox reloads the team list. Each row shows the team's
   **Business Unit**, its Team Type, and its Roles and Members counts.
 - Selecting a team loads its detail: name, Business Unit, and how many roles and members it has.
-- The same **Grid | Cards** toggle applies: **Grid** shows two stacked grids, **Team roles**
-  (Role, Role Business Unit) and **Team members** (Name, with a `(disabled)` suffix for
-  disabled members). **Cards** shows a **Team roles** band — one row per role with its
-  Business Units as pills, the team's own marked **(own)** — followed by a **Team
-  members** band listing the member users, each disabled member carrying a `disabled` pill.
+- The same tabs apply: **Grid** shows two stacked grids, **Roles of the team**
+  (Role, Role Business Unit) and **Members** (Name, with a `(disabled)` suffix for
+  disabled members). **Cards** shows a **Roles of the team** band — one row per role with its
+  Business Units as tags, the team's own marked **(own)** — followed by a **Members**
+  band listing the member users, each disabled member carrying a `Disabled` tag.
 
 ### Role mode
 
-- **Load / Refresh Roles** lists every security role once per business unit, because each copy is
+- The first click on **Roles** lists every security role once per business unit, because each copy is
   assigned on its own. Each row shows how many users have it directly and how many teams have it.
   **Hide roles that nobody has** is checked by default.
-- Selecting a role shows who has it. **Cards** starts with the number of different users, then lists
-  the users with the role directly, then every team with its members. **Grid** has one row per user
+- Selecting a role shows who has it. The line below its name says how many different users that
+  are. **Cards** lists the users with the role directly, then every team with its members. **Grid** has one row per user
   and way they get the role, and the teams below.
 - **Hierarchy** marks the role's business unit and shows in which business units its users and teams are.
 - Only the copy you picked counts. The same role in another business unit is another row.
@@ -67,7 +67,7 @@ plugin.
 
 ### Give these roles to others
 
-Select a user or team and click **Give these roles to others...** in the toolbar. The
+Select a user or team and click **Give these roles to others** at the bottom. The
 [Modernized BU Security Role Assigner](https://github.com/martintoelk/Modernized-BU-Security-Role-Assigner)
 opens on the same connection with these roles checked. You choose there who gets them, and nothing
 changes before you confirm. For a user only the direct roles are taken over; roles through a team
@@ -78,7 +78,7 @@ needs the usual privileges in Dataverse; this tool still only reads.
 
 ### Export
 
-**Export** in the toolbar saves a CSV file for Excel, or a diagram. It works once a list is loaded.
+**Export** at the bottom saves a CSV file for Excel, or a diagram. It works once a list is loaded.
 
 | File | One row per | Columns |
 |------|-------------|---------|
@@ -101,7 +101,8 @@ needs the usual privileges in Dataverse; this tool still only reads.
 - **Hierarchy**, next to **Grid** and **Cards**, shows the business units as a tree. For the selected user or team it
   marks their own business unit and names their roles at the business unit each role belongs to. Depending on its
   access levels, a role can also reach others. For a role, see Role mode.
-- The status bar always names the **environment** you are connected to. After switching to another
+- The toolbar and the bar at the bottom always name the **environment** you are connected to. The bar is **deep red** when
+  you marked the connection in XrmToolBox with a text that contains "prod". After switching to another
   connection, or impersonating another user, the lists are emptied and say so; nothing is loaded until you ask for it.
 - An empty list says why it is empty.
 - **Keyboard:** F5 loads, Tab reaches everything including the toolbar, and the arrow keys, Page
@@ -146,10 +147,10 @@ copying them can cause version conflicts. Restart XrmToolBox; the plugin appears
 3. Click **Load / Refresh Users** (the button names the mode you are in).
 4. Optionally type in the filter box above the list to narrow by name or Business Unit. In
   User mode, disabled users are hidden by default; uncheck **Hide disabled users** to include
-  them. In Team mode, **Ignore Agent Teams** and **Ignore Access Teams** are checked by default;
+  them. In Team mode, **Ignore agent teams** and **Ignore access teams** are checked by default;
   uncheck either one to include that team category while preserving the other filter.
 5. Select a user, team or role — its detail and results load automatically.
-6. In User mode, read the header: name, Business Unit, a **DISABLED** badge if the user
+6. In User mode, read the header: name, Business Unit, a **Disabled** badge if the user
    is disabled, and the counts of direct roles and roles through teams. Toggle **Grid | Cards** to switch how
    the results are shown; both reflect the same underlying data, so switching is instant and
    never re-queries Dataverse.
@@ -200,8 +201,9 @@ See `CONTEXT.md` for the full glossary; the short version:
 | `UserTeamRoleInspector/UserTeamRoleInspectorControl.cs` | UI wiring, threading (`WorkAsync`), User/Team/Role mode switch, calls into Core |
 | `UserTeamRoleInspector/UserTeamRoleInspectorControl.Designer.cs` | WinForms UI (master-detail layout, mode and view toggles) |
 | `UserTeamRoleInspector/OtherTool.cs` | Finds the installed Role Assigner under its new or old name |
-| `UserTeamRoleInspector/CardListView.cs` | Self-drawn, self-scrolling card list: section bands with counts, one row per role, Business Units as pills |
-| `UserTeamRoleInspector/PillButton.cs` | One button of the Users/Teams/Roles and Grid/Cards/Hierarchy toggles |
+| `UserTeamRoleInspector/CardListView.cs` | Self-drawn, self-scrolling card list: section bands with counts, one row per role, Business Units as tags |
+| `UserTeamRoleInspector/Look.cs` | The look shared by all six role tools |
+| `UserTeamRoleInspector/EnvironmentInfo.cs` | How the connected environment is named, and whether it is production |
 | `UserTeamRoleInspector/UserTeamRoleInspector.csproj` | SDK-style project (net48, WinForms), references Core |
 
 ## License

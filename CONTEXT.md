@@ -1,6 +1,6 @@
 # Modernized BU Security Role Inspector
 
-An XrmToolBox plugin (read-only) with three modes, switched via a toggle above the master list:
+An XrmToolBox plugin (read-only) with three modes, switched with tabs above the master list:
 
 - **User mode**: for a selected Dataverse user, reports every security role they effectively
   hold and where each one comes from: assigned straight to the user, or inherited through

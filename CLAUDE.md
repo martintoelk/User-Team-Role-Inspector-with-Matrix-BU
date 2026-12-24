@@ -25,7 +25,9 @@ leaves the tool usable, and a switched connection only raises `ConnectionUpdated
 - Never a count that wasn't read: before a load, after a switch, while reading and after a failed
   read the header has no numbers (`ShowHeader` hides them, `ShowCounts` brings them back). In a
   permissions tool, a zero is a claim.
-- An empty list says why, in the list and in the status bar (`WhyEmpty`).
+- `Look.cs` is the design shared by all six role tools, and `EnvironmentInfo.cs` names the environment. Both are the
+  same files, the second apart from its namespace, in all three XrmToolBox tools. No other file sets a colour of its own.
+- An empty list says why, in the list and beside it (`WhyEmpty`).
 - `CardListView` paints itself, so whatever it shows must also reach `CardRow.Spoken`, which its
   accessible rows read out, and must look right with `_highContrast` on.
 - Meaning is never only a color: the own business unit says "(own)".
@@ -35,7 +37,7 @@ leaves the tool usable, and a switched connection only raises `ConnectionUpdated
 
 `UserTeamRoleInspectorControl` implements XrmToolBox's `IMessageBusHost` so "Modernized BU Security
 Role Assigner" can open this tool on a specific team or user, and so that **Give these roles to
-others...** can open the Assigner with a user's or team's roles.
+others** can open the Assigner with a user's or team's roles.
 
 - Sending: the payload holds the record and role ids; the Assigner reads the names again. `OtherTool`
   picks the installed name, because the host matches it exactly and the Assigner was renamed. The

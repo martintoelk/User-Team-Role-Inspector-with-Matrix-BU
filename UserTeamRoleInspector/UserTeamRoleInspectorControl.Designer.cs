@@ -279,6 +279,8 @@ namespace UserTeamRoleInspector
             };
             grid.ColumnHeaderMouseClick += Grid_ColumnHeaderMouseClick;
             Look.Style(grid);
+            grid.DefaultCellStyle.Font = Look.Body;
+            grid.DefaultCellStyle.Padding = grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(Look.Px(6), 0, 0, 0);
             return grid;
         }
 
@@ -322,7 +324,7 @@ namespace UserTeamRoleInspector
             var missing = Math.Min(Math.Max(0, 2 * MinNameWidth - room), Math.Max(0, third - MinOtherWidth));
             columns[2].Width = third - missing;
             room += missing;
-            columns[0].Width = Math.Max(0, Math.Max(Math.Min(MinNameWidth, room / 2), Math.Min(room * 54 / 100, room - MinNameWidth)));
+            columns[0].Width = Math.Max(0, room * 57 / 100);
             columns[1].Width = Math.Max(0, room - columns[0].Width);
         }
 
