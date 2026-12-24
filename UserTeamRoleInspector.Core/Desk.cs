@@ -127,11 +127,13 @@ namespace UserTeamRoleInspector.Core
         }
 
         /// <summary>
-        /// Whether to go to the record that was asked for, now that a load has ended. The same list isn't tried again at
-        /// once, and after Cancel nothing is loaded. But a record whose list is there is read either way.
+        /// Whether to go to the record that was asked for, now that nothing locks the screen any more. After a load that has
+        /// failed the same list isn't tried again at once, and after a cancelled one nothing is loaded. But a record whose
+        /// list is there is read either way.
         /// </summary>
-        public bool GoesOnAfter(Mode loaded, bool isUsable, bool isSwitched, bool isCancelled) =>
-            isUsable || isSwitched || Wanted != null && (HasList(Wanted.Mode) || !isCancelled && Wanted.Mode != loaded);
+        /// <param name="loaded">What was loaded. Null if it was an export: its end says nothing about the lists.</param>
+        public bool GoesOnAfter(Mode? loaded, bool isUsable, bool isSwitched, bool isCancelled) =>
+            loaded == null || isUsable || isSwitched || Wanted != null && (HasList(Wanted.Mode) || !isCancelled && Wanted.Mode != loaded);
 
         /// <summary>It isn't in its list, and the user was told.</summary>
         public void GiveUp() => Wanted = null;
