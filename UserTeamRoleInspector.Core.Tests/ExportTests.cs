@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Xml.Linq;
 using Microsoft.Xrm.Sdk;
 using Xunit;
@@ -187,9 +186,7 @@ namespace UserTeamRoleInspector.Core.Tests
         [Fact]
         public void AStoppedExport_ReadsNoFurtherPage()
         {
-            var stop = new CancellationTokenSource();
-            stop.Cancel();
-            Assert.Throws<OperationCanceledException>(() => new TeamRoleInspectionService(_fake, stop.Token).ExportUsers());
+            Assert.Throws<OperationCanceledException>(() => new TeamRoleInspectionService(_fake, () => true).ExportUsers());
         }
 
         [Fact]
