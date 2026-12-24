@@ -126,7 +126,7 @@ namespace UserTeamRoleInspector
 
             // Whose roles these are, and the counts in one sentence.
             this.lblName = new Label { Font = Look.Title, UseMnemonic = false, AutoEllipsis = true };
-            this.lblFacts = new Label { Font = Look.Body, UseMnemonic = false };
+            this.lblFacts = new Label { Font = Look.Body, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft };
             this.lblDisabledBadge = new Label { Font = Look.Small, Text = "Disabled", TextAlign = ContentAlignment.MiddleCenter, Visible = false };
             this.detailHead = new Panel { Dock = DockStyle.Top };
             this.detailHead.Controls.Add(this.lblName);
@@ -339,9 +339,9 @@ namespace UserTeamRoleInspector
             name = Math.Min(name, room - badge);
             this.lblName.SetBounds(edge, Look.Px(4), name, Look.Px(26));
             this.lblDisabledBadge.SetBounds(edge + name, Look.Px(8), badge, Look.Px(20));
-            var facts = TextRenderer.MeasureText(this.lblFacts.Text, Look.Body, new Size(room - Look.Px(8), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
-            this.lblFacts.SetBounds(edge, Look.Px(31), room, facts);
-            var height = Look.Px(31) + facts + Look.Px(8);
+            var facts = TextRenderer.MeasureText(this.lblFacts.Text, Look.Body, new Size(room - Look.Px(8), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Look.Px(4);
+            this.lblFacts.SetBounds(edge, Look.Px(30), room, facts);
+            var height = Look.Px(30) + facts + Look.Px(5);
             if (this.detailHead.Height != height) this.detailHead.Height = height;
         }
 
