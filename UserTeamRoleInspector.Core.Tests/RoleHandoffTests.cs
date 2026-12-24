@@ -4,7 +4,7 @@ using Xunit;
 namespace UserTeamRoleInspector.Core.Tests
 {
     /// <summary>
-    /// Tests for <see cref="RoleHandoff"/> - the payload "BU Matrix Security Role Assigner" hands
+    /// Tests for <see cref="RoleHandoff"/> - the payload "Modernized BU Security Role Assigner" hands
     /// this tool over XrmToolBox's message bus (issue #17 in that repo).
     /// <para>
     /// Every payload here is a literal string, never one built by our own encoder: the sender is

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    XrmToolBox plugin: "User/Team Role Inspector"
+    XrmToolBox plugin: "Modernized BU Security Role Inspector"
     Targets .NET Framework 4.8 (XrmToolBox host requirement). If your XTB build
     still runs on 4.6.2, change TargetFramework to net462.
   -->
@@ -16,7 +16,7 @@
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Version>1.0.11</Version>
     <Company>Martin Tölk</Company>
-    <Product>User/Team Role Inspector</Product>
+    <Product>Modernized BU Security Role Inspector</Product>
   </PropertyGroup>
 
   <ItemGroup>
@@ -27,6 +27,9 @@
       resolves the latest 1.x at restore time.
     -->
     <PackageReference Include="XrmToolBoxPackage" Version="1.*" />
+    <!-- XrmToolBoxPackage asks for an older version than its own DLL was built with, which fails with
+         CS1705 as soon as the plugin uses ConnectionDetail. -->
+    <PackageReference Include="MscrmTools.Xrm.Connection" Version="1.*" />
   </ItemGroup>
 
   <ItemGroup>

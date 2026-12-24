@@ -2,79 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
 using System.Windows.Forms;
+using UserTeamRoleInspector.Core;
 
 namespace UserTeamRoleInspector
 {
-    /// <summary>Which of the two palettes a band and its badge use. Matches the detail card's
-    /// stat tiles: blue is the record's own (Direct roles / Team roles), green is what comes
-    /// through someone else (Team-Derived roles / Team members).</summary>
-    internal enum CardAccent
-    {
-        Own,
-        Derived
-    }
-
-    internal enum CardPillStyle
-    {
-        /// <summary>A business unit that isn't the selected record's own.</summary>
-        Neutral,
-        /// <summary>The business unit the selected user/team themselves belong to.</summary>
-        Home,
-        /// <summary>Something the reader should notice - today only "disabled".</summary>
-        Alert
-    }
-
-    internal struct CardPill
-    {
-        public readonly string Text;
-        public readonly CardPillStyle Style;
-
-        public CardPill(string text, CardPillStyle style)
-        {
-            Text = text ?? string.Empty;
-            Style = style;
-        }
-    }
-
-    /// <summary>
-    /// One row in a <see cref="CardListView"/>: a section band, an entry (a role with its
-    /// business-unit pills, or a team member), or a muted note.
-    /// </summary>
-    internal class CardRow
-    {
-        public CardRowKind Kind { get; private set; }
-        public string Title { get; private set; }
-        /// <summary>Dim text after the title - the band's own BU, or the source table.</summary>
-        public string Meta { get; private set; }
-        /// <summary>Band badge. Counts assignments, not deduplicated entry rows, so it keeps
-        /// matching the stat tiles above.</summary>
-        public int Count { get; private set; }
-        public CardAccent Accent { get; private set; }
-        public IList<CardPill> Pills { get; private set; }
-        /// <summary>Set by the builder, not by painting: zebra striping has to survive rows of
-        /// differing heights, so the parity is decided per section when the rows are made.</summary>
-        public bool Alternate { get; set; }
-
-        private static readonly CardPill[] NoPills = new CardPill[0];
-
-        public static CardRow Section(string title, string meta, int count, CardAccent accent) =>
-            new CardRow { Kind = CardRowKind.Section, Title = title, Meta = meta, Count = count, Accent = accent, Pills = NoPills };
-
-        public static CardRow Entry(string title, IList<CardPill> pills) =>
-            new CardRow { Kind = CardRowKind.Entry, Title = title, Pills = pills ?? NoPills };
-
-        public static CardRow Note(string text) =>
-            new CardRow { Kind = CardRowKind.Note, Title = text, Pills = NoPills };
-    }
-
-    internal enum CardRowKind
-    {
-        Section,
-        Entry,
-        Note
-    }
-
     /// <summary>
     /// The detail pane's role list: section bands with a count badge, and one row per role
     /// carrying its business units as pills. A role scoped to three business units is one row
@@ -87,6 +20,10 @@ namespace UserTeamRoleInspector
     /// reflection doesn't arrive, so every row collapsed to one line of text while the painting
     /// still drew 25px-tall rows into it and consecutive rows overlapped. Owning the layout drops
     /// the dependency on that message.
+    ///
+    /// Drawing itself also means that nothing else tells a screen reader what is here:
+    /// <see cref="CreateAccessibilityInstance"/> describes every row, and the keyboard moves a
+    /// current row through all of them, bands included.
     /// </summary>
     internal class CardListView : Control
     {
@@ -102,13 +39,16 @@ namespace UserTeamRoleInspector
         private const int PillIndent = 28;
         private const int PillLineHeight = 21;
         private const int NameGap = 16;
+        private const int TreeIndent = 22;
+        /// <summary>However deep the tree is, this much of the width stays for the name.</summary>
+        private const int MinNameRoom = 140;
         private const int AccentBarWidth = 4;
         private const int FallbackWheelRows = 3;
 
         private static readonly Color BandBack = Color.FromArgb(244, 246, 248);
         private static readonly Color BandRule = Color.FromArgb(232, 234, 237);
         private static readonly Color BandInk = Color.FromArgb(58, 68, 80);
-        private static readonly Color DimInk = Color.FromArgb(107, 114, 128);
+        private static readonly Color DimInk = Color.FromArgb(85, 92, 105);
         private static readonly Color AltRow = Color.FromArgb(250, 251, 252);
         private static readonly Color HoverRow = Color.FromArgb(240, 246, 252);
         private static readonly Color SelectedRow = Color.FromArgb(204, 228, 247);
@@ -135,6 +75,9 @@ namespace UserTeamRoleInspector
         private const TextFormatFlags TextFlags =
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
 
+        private const TextFormatFlags WrapFlags =
+            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
+
         private readonly Font _bandFont = new Font("Segoe UI Semibold", 8.25f, FontStyle.Bold);
         private readonly Font _metaFont = new Font("Segoe UI", 8.25f);
         private readonly Font _pillFont = new Font("Segoe UI", 8.25f);
@@ -154,12 +97,17 @@ namespace UserTeamRoleInspector
         private int _measuredAt = -1;
         private int _offset;
         private int _hoverIndex = -1;
+        /// <summary>A row to scroll to as soon as the rows are measured, which needs a handle.</summary>
+        private int _show = -1;
+        /// <summary>The same row, for when the keyboard comes in.</summary>
+        private int _first = -1;
+        private bool _highContrast = SystemInformation.HighContrast;
         private int _selectedIndex = -1;
 
         public CardListView()
         {
-            BackColor = Color.White;
-            ForeColor = SystemColors.ControlText;
+            BackColor = SystemColors.Window;
+            ForeColor = SystemColors.WindowText;
             Font = new Font("Segoe UI", 9.5f);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
@@ -170,15 +118,24 @@ namespace UserTeamRoleInspector
 
         /// <summary>Replaces everything shown. Rows are built by the caller so this control
         /// knows nothing about assignments, teams or business units.</summary>
-        public void SetRows(IEnumerable<CardRow> rows)
+        /// <param name="show">A row to scroll to, without making it the current one.</param>
+        public void SetRows(IEnumerable<CardRow> rows, int show = -1)
         {
             _rows.Clear();
             if (rows != null) _rows.AddRange(rows);
             _hoverIndex = -1;
             _selectedIndex = -1;
             _offset = 0;
+            _show = _first = show;
             _measuredAt = -1;
             Relayout();
+            AccessibilityNotifyClients(AccessibleEvents.Reorder, -1);
+        }
+
+        protected override void OnSystemColorsChanged(EventArgs e)
+        {
+            _highContrast = SystemInformation.HighContrast;
+            base.OnSystemColorsChanged(e);
         }
 
         // ------------------------------------------------------------------ layout
@@ -236,6 +193,11 @@ namespace UserTeamRoleInspector
                     }
                 }
                 _measuredAt = ClientSize.Width;
+                if (_show >= 0 && _show < _layout.Count && ClientSize.Height > 0)
+                {
+                    _offset = Math.Max(0, _layout[_show].Top - ClientSize.Height / 3);
+                    _show = -1;
+                }
             }
 
             UpdateScrollBar();
@@ -255,8 +217,9 @@ namespace UserTeamRoleInspector
                         top += SectionHeight;
                         break;
                     case CardRowKind.Note:
-                        _layout.Add(RowLayout.Fixed(top, NoteHeight));
-                        top += NoteHeight;
+                        var noteHeight = Math.Max(NoteHeight, WrappedHeight(g, row.Title, _metaFont, width - PadLeft - PadRight) + 18);
+                        _layout.Add(RowLayout.Fixed(top, noteHeight));
+                        top += noteHeight;
                         break;
                     default:
                         var entry = LayoutEntry(row, width, g);
@@ -267,6 +230,9 @@ namespace UserTeamRoleInspector
             }
             return top;
         }
+
+        private static int WrappedHeight(Graphics g, string text, Font font, int width) =>
+            width <= 0 ? 0 : TextRenderer.MeasureText(g, text, font, new Size(width, int.MaxValue), WrapFlags).Height;
 
         private void UpdateScrollBar()
         {
@@ -326,13 +292,16 @@ namespace UserTeamRoleInspector
                         break;
                     case CardRowKind.Note:
                         TextRenderer.DrawText(g, row.Title, _metaFont,
-                            new Rectangle(bounds.X + PadLeft, bounds.Y, bounds.Width - PadLeft - PadRight, bounds.Height),
-                            DimInk, TextFlags | TextFormatFlags.EndEllipsis);
+                            new Rectangle(bounds.X + PadLeft, bounds.Y + 9, bounds.Width - PadLeft - PadRight, bounds.Height - 9),
+                            _highContrast ? ForeColor : DimInk, WrapFlags);
                         break;
                     default:
                         DrawEntry(g, row, bounds, layout.Entry, i);
                         break;
                 }
+
+                if (Focused && i == _selectedIndex)
+                    ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(bounds, -1, -1), ForeColor, BackColor);
             }
         }
 
@@ -340,14 +309,16 @@ namespace UserTeamRoleInspector
         {
             var line = row.Accent == CardAccent.Own ? OwnLine : DerivedLine;
 
-            using (var back = new SolidBrush(BandBack))
+            var ink = _highContrast ? ForeColor : BandInk;
+
+            using (var back = new SolidBrush(_highContrast ? BackColor : BandBack))
                 g.FillRectangle(back, bounds);
-            using (var rule = new Pen(BandRule))
+            using (var rule = new Pen(_highContrast ? ForeColor : BandRule))
             {
                 g.DrawLine(rule, bounds.Left, bounds.Top, bounds.Right, bounds.Top);
                 g.DrawLine(rule, bounds.Left, bounds.Bottom - 1, bounds.Right, bounds.Bottom - 1);
             }
-            using (var bar = new SolidBrush(line))
+            using (var bar = new SolidBrush(_highContrast ? ForeColor : line))
                 g.FillRectangle(bar, bounds.Left, bounds.Top, AccentBarWidth, bounds.Height);
 
             var badgeWidth = DrawBadge(g, row, bounds);
@@ -358,7 +329,7 @@ namespace UserTeamRoleInspector
 
             TextRenderer.DrawText(g, row.Title, _bandFont,
                 new Rectangle(x, bounds.Y, Math.Min(titleWidth, Math.Max(0, textRoom)), bounds.Height),
-                BandInk, TextFlags | TextFormatFlags.EndEllipsis);
+                ink, TextFlags | TextFormatFlags.EndEllipsis);
 
             if (string.IsNullOrEmpty(row.Meta)) return;
 
@@ -368,7 +339,7 @@ namespace UserTeamRoleInspector
             {
                 TextRenderer.DrawText(g, row.Meta, _metaFont,
                     new Rectangle(metaX, bounds.Y, metaRoom, bounds.Height),
-                    DimInk, TextFlags | TextFormatFlags.EndEllipsis);
+                    _highContrast ? ForeColor : DimInk, TextFlags | TextFormatFlags.EndEllipsis);
             }
         }
 
@@ -376,8 +347,8 @@ namespace UserTeamRoleInspector
         private int DrawBadge(Graphics g, CardRow row, Rectangle bounds)
         {
             var text = row.Count.ToString();
-            var fill = row.Accent == CardAccent.Own ? OwnFill : DerivedFill;
-            var ink = row.Accent == CardAccent.Own ? OwnInk : DerivedInk;
+            var fill = _highContrast ? BackColor : row.Accent == CardAccent.Own ? OwnFill : DerivedFill;
+            var ink = _highContrast ? ForeColor : row.Accent == CardAccent.Own ? OwnInk : DerivedInk;
 
             var width = TextRenderer.MeasureText(g, text, _badgeFont, Size.Empty, TextFlags).Width + PillPadX * 2;
             var rect = new Rectangle(bounds.Right - PadRight - width,
@@ -396,9 +367,21 @@ namespace UserTeamRoleInspector
         private void DrawEntry(Graphics g, CardRow row, Rectangle bounds, EntryLayout layout, int index)
         {
             var back = BackColor;
-            if (row.Alternate) back = AltRow;
-            if (index == _hoverIndex) back = HoverRow;
-            if (index == _selectedIndex) back = SelectedRow;
+            var ink = ForeColor;
+            if (_highContrast)
+            {
+                if (index == _selectedIndex)
+                {
+                    back = SystemColors.Highlight;
+                    ink = SystemColors.HighlightText;
+                }
+            }
+            else
+            {
+                if (row.Alternate) back = AltRow;
+                if (index == _hoverIndex) back = HoverRow;
+                if (index == _selectedIndex) back = SelectedRow;
+            }
 
             if (back != BackColor)
             {
@@ -408,8 +391,10 @@ namespace UserTeamRoleInspector
 
             var nameRect = layout.NameRect;
             nameRect.Offset(bounds.X, bounds.Y);
-            TextRenderer.DrawText(g, row.Title, Font, nameRect, ForeColor,
-                TextFlags | TextFormatFlags.EndEllipsis);
+            if (nameRect.Height > EntryHeight)
+                TextRenderer.DrawText(g, row.Title, Font, new Rectangle(nameRect.X, nameRect.Y + 4, nameRect.Width, nameRect.Height - 4), ink, WrapFlags);
+            else
+                TextRenderer.DrawText(g, row.Title, Font, nameRect, ink, TextFlags | TextFormatFlags.EndEllipsis);
 
             for (var i = 0; i < layout.PillRects.Count; i++)
             {
@@ -422,10 +407,17 @@ namespace UserTeamRoleInspector
         private void DrawPill(Graphics g, CardPill pill, Rectangle rect)
         {
             Color fill, ink, border;
-            switch (pill.Style)
+            if (_highContrast)
+            {
+                fill = BackColor; ink = ForeColor; border = ForeColor;
+            }
+            else switch (pill.Style)
             {
                 case CardPillStyle.Home:
                     fill = OwnFill; ink = OwnInk; border = OwnBorder;
+                    break;
+                case CardPillStyle.Derived:
+                    fill = DerivedFill; ink = DerivedInk; border = DerivedBorder;
                     break;
                 case CardPillStyle.Alert:
                     fill = AlertFill; ink = AlertInk; border = AlertBorder;
@@ -450,15 +442,20 @@ namespace UserTeamRoleInspector
         // Measuring and painting must agree on where every pill sits, so both go through here.
         private EntryLayout LayoutEntry(CardRow row, int width, Graphics g)
         {
-            var available = width - PadLeft - PadRight;
+            var left = PadLeft + Math.Min(row.Indent * TreeIndent, Math.Max(0, width - PadLeft - PadRight - MinNameRoom));
+            var available = width - left - PadRight;
             var pills = row.Pills;
+
+            // A name that is too long for one line gets more of them. Cut off, it could not be read anywhere.
+            var nameWidth = TextRenderer.MeasureText(g, row.Title, Font, Size.Empty, TextFlags).Width;
+            var nameHeight = nameWidth <= available ? EntryHeight : Math.Max(EntryHeight, WrappedHeight(g, row.Title, Font, available) + 8);
 
             if (pills.Count == 0 || available <= 0)
             {
                 return new EntryLayout(
-                    new Rectangle(PadLeft, 0, Math.Max(0, available), EntryHeight),
+                    new Rectangle(left, 0, Math.Max(0, available), nameHeight),
                     new List<Rectangle>(),
-                    EntryHeight);
+                    nameHeight);
             }
 
             var widths = new int[pills.Count];
@@ -469,13 +466,12 @@ namespace UserTeamRoleInspector
                 pillsWidth += widths[i] + (i > 0 ? PillGap : 0);
             }
 
-            var nameWidth = TextRenderer.MeasureText(g, row.Title, Font, Size.Empty, TextFlags).Width;
             var rects = new List<Rectangle>(pills.Count);
 
             // Everything on one line: name left, pills flush right.
             if (nameWidth + NameGap + pillsWidth <= available)
             {
-                var x = PadLeft + available - pillsWidth;
+                var x = left + available - pillsWidth;
                 var y = (EntryHeight - PillHeight) / 2;
                 for (var i = 0; i < pills.Count; i++)
                 {
@@ -483,17 +479,17 @@ namespace UserTeamRoleInspector
                     x += widths[i] + PillGap;
                 }
                 return new EntryLayout(
-                    new Rectangle(PadLeft, 0, available - pillsWidth - NameGap, EntryHeight),
+                    new Rectangle(left, 0, available - pillsWidth - NameGap, EntryHeight),
                     rects,
                     EntryHeight);
             }
 
             // Otherwise the name keeps the first line and the pills wrap under it, indented.
-            var lineLeft = PadLeft + PillIndent;
+            var lineLeft = left + PillIndent;
             // A pill wider than the line still gets its own line rather than none at all.
             var lineRoom = Math.Max(widths[0], width - PadRight - lineLeft);
             var lineX = lineLeft;
-            var lineY = EntryHeight - 3;
+            var lineY = nameHeight - 3;
 
             for (var i = 0; i < pills.Count; i++)
             {
@@ -507,7 +503,7 @@ namespace UserTeamRoleInspector
             }
 
             return new EntryLayout(
-                new Rectangle(PadLeft, 0, Math.Max(0, available), EntryHeight - 3),
+                new Rectangle(left, 0, Math.Max(0, available), nameHeight == EntryHeight ? EntryHeight - 3 : nameHeight),
                 rects,
                 lineY + PillHeight + 6);
         }
@@ -552,15 +548,53 @@ namespace UserTeamRoleInspector
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            Focus();
 
+            // Before the focus comes, which may scroll another row to where the pointer is.
             var index = EntryAt(e.Location);
+            if (index >= 0) GoTo(index);
+            _focusedByMouse = true;
+            Focus();
+            _focusedByMouse = false;
+        }
+
+        private bool _focusedByMouse;
+
+        /// <summary>Makes a row the current one, scrolls it into view and tells a screen reader.</summary>
+        private void GoTo(int index)
+        {
+            if (index < 0 || index >= _layout.Count) return;
+
+            var layout = _layout[index];
+            ScrollTo(RowNavigation.OffsetToShow(layout.Top, layout.Height, ClientSize.Height, _offset));
             if (index == _selectedIndex) return;
 
             var previous = _selectedIndex;
             _selectedIndex = index;
             InvalidateRow(previous);
             InvalidateRow(_selectedIndex);
+            NotifyCurrentRow();
+        }
+
+        private void NotifyCurrentRow()
+        {
+            if (!Focused || _selectedIndex < 0) return;
+            AccessibilityNotifyClients(AccessibleEvents.Focus, _selectedIndex);
+            AccessibilityNotifyClients(AccessibleEvents.Selection, _selectedIndex);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            // Coming in with Tab has to show where the focus is.
+            if (_selectedIndex < 0 && !_focusedByMouse) GoTo(Math.Max(0, _first));
+            else NotifyCurrentRow();
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            Invalidate();
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
@@ -592,25 +626,125 @@ namespace UserTeamRoleInspector
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (!_scroll.Visible) return;
-
+            var view = ClientSize.Height;
             switch (e.KeyCode)
             {
-                case Keys.Up: ScrollTo(_offset - EntryHeight); break;
-                case Keys.Down: ScrollTo(_offset + EntryHeight); break;
-                case Keys.PageUp: ScrollTo(_offset - ClientSize.Height); break;
-                case Keys.PageDown: ScrollTo(_offset + ClientSize.Height); break;
-                case Keys.Home: ScrollTo(0); break;
-                case Keys.End: ScrollTo(_contentHeight); break;
+                case Keys.Up: GoTo(RowNavigation.Step(_layout.Count, _selectedIndex, -1)); break;
+                case Keys.Down: GoTo(RowNavigation.Step(_layout.Count, _selectedIndex, 1)); break;
+                case Keys.PageUp: GoTo(RowNavigation.Page(Tops(), _selectedIndex, view, down: false)); break;
+                case Keys.PageDown: GoTo(RowNavigation.Page(Tops(), _selectedIndex, view, down: true)); break;
+                case Keys.Home: GoTo(0); break;
+                case Keys.End: GoTo(_layout.Count - 1); break;
                 default: return;
             }
             e.Handled = true;
         }
 
+        private IList<int> Tops() => _layout.Select(l => l.Top).ToList();
+
         private void InvalidateRow(int index)
         {
             if (index < 0 || index >= _layout.Count) return;
             Invalidate(new Rectangle(0, _layout[index].Top - _offset, _contentWidth, _layout[index].Height));
+        }
+
+        // ------------------------------------------------------------------ accessibility
+
+        protected override AccessibleObject CreateAccessibilityInstance() => new ListAccessibleObject(this);
+
+        private sealed class ListAccessibleObject : ControlAccessibleObject
+        {
+            private readonly CardListView _list;
+
+            public ListAccessibleObject(CardListView list) : base(list)
+            {
+                _list = list;
+            }
+
+            public override AccessibleRole Role => AccessibleRole.List;
+
+            public override int GetChildCount() => _list._rows.Count;
+
+            public override AccessibleObject GetChild(int index) =>
+                index >= 0 && index < _list._rows.Count ? new RowAccessibleObject(_list, index) : null;
+
+            public override AccessibleObject GetFocused() => _list.Focused ? GetSelected() ?? this : null;
+
+            public override AccessibleObject GetSelected() => GetChild(_list._selectedIndex);
+
+            public override AccessibleObject HitTest(int x, int y)
+            {
+                var row = Enumerable.Range(0, GetChildCount()).Select(GetChild).FirstOrDefault(r => r.Bounds.Contains(x, y));
+                return row ?? (Bounds.Contains(x, y) ? this : null);
+            }
+        }
+
+        private sealed class RowAccessibleObject : AccessibleObject
+        {
+            private readonly CardListView _list;
+            private readonly int _index;
+
+            public RowAccessibleObject(CardListView list, int index)
+            {
+                _list = list;
+                _index = index;
+            }
+
+            // A screen reader may hold on to a row that is no longer there.
+            private bool Exists => _index < _list._rows.Count && _index < _list._layout.Count;
+
+            public override string Name => Exists ? _list._rows[_index].Spoken : "";
+
+            public override AccessibleRole Role => AccessibleRole.ListItem;
+
+            public override AccessibleObject Parent => _list.AccessibilityObject;
+
+            public override Rectangle Bounds
+            {
+                get
+                {
+                    if (!Exists) return Rectangle.Empty;
+                    var row = _list._layout[_index];
+                    var shown = Rectangle.Intersect(_list.ClientRectangle,
+                        new Rectangle(0, row.Top - _list._offset, _list._contentWidth, row.Height));
+                    return shown.IsEmpty ? Rectangle.Empty : _list.RectangleToScreen(shown);
+                }
+            }
+
+            public override AccessibleStates State
+            {
+                get
+                {
+                    if (!Exists) return AccessibleStates.Unavailable;
+                    var state = AccessibleStates.ReadOnly | AccessibleStates.Selectable | AccessibleStates.Focusable;
+                    if (Bounds.IsEmpty) state |= AccessibleStates.Offscreen;
+                    if (_index == _list._selectedIndex)
+                        state |= AccessibleStates.Selected | (_list.Focused ? AccessibleStates.Focused : AccessibleStates.None);
+                    return state;
+                }
+            }
+
+            public override AccessibleObject Navigate(AccessibleNavigation direction)
+            {
+                switch (direction)
+                {
+                    case AccessibleNavigation.Next:
+                    case AccessibleNavigation.Down:
+                        return Parent.GetChild(_index + 1);
+                    case AccessibleNavigation.Previous:
+                    case AccessibleNavigation.Up:
+                        return Parent.GetChild(_index - 1);
+                    default:
+                        return null;
+                }
+            }
+
+            public override void Select(AccessibleSelection flags)
+            {
+                if (!Exists) return;
+                if ((flags & AccessibleSelection.TakeFocus) != 0) _list.Focus();
+                _list.GoTo(_index);
+            }
         }
 
         private static GraphicsPath RoundedRect(Rectangle rect, int radius)
