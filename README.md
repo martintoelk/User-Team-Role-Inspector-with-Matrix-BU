@@ -28,6 +28,8 @@ plugin.
   roles, members or users.
 - **Hide disabled users**, **Ignore agent teams** (their description contains `power virtual agents`), **Ignore access
   teams** and **Hide roles that nobody has** are checked at first. They read nothing again.
+- **All solutions**, in the list of roles, shows only the roles of one solution. This needs read access to solutions.
+  Without it the roles are still there, and the button says that the solutions could not be read.
 - A filter never hides the record you look at.
 - Every role is listed once per business unit, because each copy is assigned on its own. Only the copy you picked
   counts. The line below the sentence says how many other copies there are and how many of them are in use.

@@ -19,6 +19,9 @@ namespace UserTeamRoleInspector.Core.Tests
         private readonly Dictionary<string, Dictionary<Guid, Entity>> _tables =
             new Dictionary<string, Dictionary<Guid, Entity>>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>A table that can't be read.</summary>
+        public string FailsFor { get; set; }
+
         public Entity Seed(Entity entity)
         {
             if (entity.Id == Guid.Empty)
@@ -124,6 +127,8 @@ namespace UserTeamRoleInspector.Core.Tests
         {
             if (!(queryBase is QueryExpression query))
                 throw new NotSupportedException("FakeOrganizationService only supports QueryExpression.");
+
+            if (query.EntityName == FailsFor) throw new InvalidOperationException("Not allowed.");
 
             IEnumerable<Entity> rows = _tables.TryGetValue(query.EntityName, out var baseTable)
                 ? baseTable.Values

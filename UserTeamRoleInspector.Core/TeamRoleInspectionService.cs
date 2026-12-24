@@ -248,7 +248,9 @@ namespace UserTeamRoleInspector.Core
         {
             var users = Count(ReadAll<SystemUserRoles>(SystemUserRoles.EntityLogicalName, SystemUserRoles.Fields.SystemUserRoleId, SystemUserRoles.Fields.RoleId), r => r.RoleId);
             var teams = Count(ReadAll<TeamRoles>(TeamRoles.EntityLogicalName, TeamRoles.Fields.TeamRoleId, TeamRoles.Fields.RoleId), r => r.RoleId);
-            return ReadRoles().Values
+            var roles = ReadRoles();
+            var solutions = ReadSolutionsOfRoles();
+            return roles.Values
                 .Select(r => new RoleItem
                 {
                     Id = r.Id,
@@ -256,12 +258,43 @@ namespace UserTeamRoleInspector.Core
                     Name = r.Name,
                     BusinessUnitId = r.BusinessUnitId?.Id ?? Guid.Empty,
                     BusinessUnitName = r.BusinessUnitId?.Name ?? string.Empty,
+                    Solutions = solutions?[r.ParentRootRoleId?.Id ?? r.Id].ToList(),
                     UserCount = users.TryGetValue(r.Id, out var userCount) ? userCount : 0,
                     TeamCount = teams.TryGetValue(r.Id, out var teamCount) ? teamCount : 0
                 })
                 .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(r => r.BusinessUnitName, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
+        }
+
+        /// <summary>The component type of a security role in a solution.</summary>
+        private const int RoleComponent = 20;
+
+        /// <summary>
+        /// By role, as the id of its root copy: a solution holds that one. All of them at once, so that a filter by solution
+        /// never waits. Null if they can't be read: only a filter needs them, so the list must not fail with them.
+        /// </summary>
+        private ILookup<Guid, SolutionItem> ReadSolutionsOfRoles()
+        {
+            try
+            {
+                var visible = new QueryExpression("solution") { ColumnSet = new ColumnSet("uniquename", "friendlyname", "ismanaged") };
+                visible.Criteria.AddCondition("isvisible", ConditionOperator.Equal, true);
+                var solutions = ReadAll<Entity>(visible, "solutionid").Where(one => one.GetAttributeValue<string>("uniquename") != "Default").ToDictionary(one => one.Id, one =>
+                {
+                    var name = one.GetAttributeValue<string>("friendlyname");
+                    return new SolutionItem { Id = one.Id, Name = (string.IsNullOrWhiteSpace(name) ? one.GetAttributeValue<string>("uniquename") : name) + (one.GetAttributeValue<bool>("ismanaged") ? " (managed)" : "") };
+                });
+                var components = new QueryExpression("solutioncomponent") { ColumnSet = new ColumnSet("objectid", "solutionid") };
+                components.Criteria.AddCondition("componenttype", ConditionOperator.Equal, RoleComponent);
+                return ReadAll<Entity>(components, "solutioncomponentid")
+                    .Where(one => one.GetAttributeValue<EntityReference>("solutionid") is EntityReference solution && solutions.ContainsKey(solution.Id))
+                    .ToLookup(one => one.GetAttributeValue<Guid>("objectid"), one => solutions[one.GetAttributeValue<EntityReference>("solutionid").Id]);
+            }
+            catch (Exception e) when (!(e is OperationCanceledException))
+            {
+                return null;
+            }
         }
 
         /// <summary>Who has a role: users directly, and teams with their members.</summary>

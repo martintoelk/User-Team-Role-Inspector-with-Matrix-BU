@@ -74,6 +74,8 @@ namespace UserTeamRoleInspector.Core
 
         public string Find { get; set; } = "";
         public ListOrder Order { get; set; } = OrdersOf(Mode.User)[0];
+        /// <summary>The solution that the roles are filtered by. Null: none.</summary>
+        public SolutionItem Solution { get; set; }
         public bool HidesDisabled { get; set; } = true;
         public bool IgnoresAgentTeams { get; set; } = true;
         public bool IgnoresAccessTeams { get; set; } = true;
@@ -107,6 +109,7 @@ namespace UserTeamRoleInspector.Core
             Mode = mode;
             Find = "";
             Order = OrdersOf(mode)[0];
+            Solution = null;
             Drop();
         }
 
@@ -154,6 +157,8 @@ namespace UserTeamRoleInspector.Core
         {
             _lists[mode] = list;
             _hadLists = true;
+            // One that is not there any more could not be seen or taken back.
+            if (mode == Mode && Solution != null) Solution = Solutions?.FirstOrDefault(one => one.Id == Solution.Id);
             Units = units;
             UnitsError = unitsError;
         }
@@ -185,6 +190,7 @@ namespace UserTeamRoleInspector.Core
         {
             Drop();
             _lists.Clear();
+            Solution = null;
             Units = new BusinessUnitItem[0];
             UnitsError = null;
             if (_hadLists) Wanted = null;
@@ -275,12 +281,23 @@ namespace UserTeamRoleInspector.Core
             {
                 case UserItem user: return HidesDisabled && user.IsDisabled;
                 case TeamItem team: return IgnoresAgentTeams && team.IsAgentTeam || IgnoresAccessTeams && team.IsAccessTeam;
-                case RoleItem role: return HidesUnused && role.UserCount + role.TeamCount == 0;
+                case RoleItem role: return HidesUnused && role.UserCount + role.TeamCount == 0 || Solution != null && role.Solutions?.Any(one => one.Id == Solution.Id) != true;
                 default: return false;
             }
         }
 
-        /// <summary>Without what the checkboxes hide, whatever is searched for.</summary>
+        /// <summary>To filter the list by: every solution with a role in it. None for users and teams. Null if they could not be read.</summary>
+        public IReadOnlyList<SolutionItem> Solutions
+        {
+            get
+            {
+                var roles = List.OfType<RoleItem>().ToList();
+                if (roles.Any(role => role.Solutions == null)) return null;
+                return roles.SelectMany(role => role.Solutions).GroupBy(one => one.Id).Select(same => same.First()).OrderBy(one => one.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            }
+        }
+
+        /// <summary>Without what the checkboxes and the solution hide, whatever is searched for.</summary>
         public List<IRecord> Visible() => List.Where(record => !IsHidden(record)).ToList();
 
         /// <summary>The rows to pick from: every word is in the name or the business unit.</summary>

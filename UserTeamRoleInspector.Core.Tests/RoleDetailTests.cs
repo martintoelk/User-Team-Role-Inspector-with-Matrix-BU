@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xrm.Sdk;
 using Xunit;
@@ -44,6 +45,31 @@ namespace UserTeamRoleInspector.Core.Tests
             var roles = new TeamRoleInspectionService(_fake).RetrieveRoles();
 
             Assert.Equal(new[] { "Support|Root|0|0", "Support|Sales|1|2" }, roles.Select(r => $"{r.Name}|{r.BusinessUnitName}|{r.UserCount}|{r.TeamCount}"));
+        }
+
+        [Fact]
+        public void Solutions_AreThoseOfTheRootCopy_AndNoneIfTheyCannotBeRead()
+        {
+            var copy = _fake.SeedRole(Guid.NewGuid(), "Support", Sales, "Sales").Id;
+            _fake.Seed(new Entity("role", copy) { ["name"] = "Copy", ["parentrootroleid"] = new EntityReference("role", _role) });
+            Entity Solution(string uniqueName, string name, bool isManaged = false) =>
+                _fake.Seed(new Entity("solution", Guid.NewGuid()) { ["uniquename"] = uniqueName, ["friendlyname"] = name, ["ismanaged"] = isManaged, ["isvisible"] = true });
+            void Add(Entity solution, Guid role, int type = 20) =>
+                _fake.Seed(new Entity("solutioncomponent", Guid.NewGuid()) { ["solutionid"] = solution.ToEntityReference(), ["objectid"] = role, ["componenttype"] = type });
+            var crm = Solution("crm", "CRM");
+            Add(crm, _role);
+            Add(crm, _unused, type: 1);
+            Add(Solution("base", null, isManaged: true), _role);
+            Add(Solution("Default", "Default Solution"), _unused);
+
+            string Names(Guid id) => new TeamRoleInspectionService(_fake).RetrieveRoles().Single(role => role.Id == id).Solutions is IReadOnlyList<SolutionItem> own
+                ? string.Join(", ", own.Select(one => one.Name).OrderBy(name => name)) : null;
+            Assert.Equal("base (managed), CRM", Names(_role));
+            Assert.Equal("base (managed), CRM", Names(copy));
+            Assert.Equal("", Names(_unused));
+
+            _fake.FailsFor = "solutioncomponent";
+            Assert.Null(Names(_role));
         }
 
         [Fact]
