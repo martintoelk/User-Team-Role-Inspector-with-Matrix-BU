@@ -1,12 +1,13 @@
 # Modernized BU Security Role Inspector
 
-An XrmToolBox plugin (read-only) with two modes, switched via a toggle above the master list:
+An XrmToolBox plugin (read-only) with three modes, switched via a toggle above the master list:
 
 - **User mode**: for a selected Dataverse user, reports every security role they effectively
   hold and where each one comes from: assigned straight to the user, or inherited through
   membership in a team that itself holds the role.
 - **Team mode**: for a selected team, reports the roles associated straight to that team and
   the users who are its members.
+- **Role mode**: for a selected role in one business unit, reports the users and teams that have it.
 
 Built for orgs on the **modernized business units** (matrix data-access) model, where a role's
 business unit is independent of the user's or team's own business unit.
@@ -54,14 +55,19 @@ Assignment reports from the user's side, shown here from the team's side instead
 role's own Business Unit, same as a Direct Assignment.
 
 **Handoff**:
-A message another XrmToolBox tool sends to open this one on a specific team or user — today
-only "Modernized BU Security Role Assigner" sends one, from its **Inspect in Role Inspector**
-button. It arrives through XrmToolBox's `IMessageBusHost` broker as a string payload
+A message between this tool and "Modernized BU Security Role Assigner". The Assigner sends one from
+its **Inspect in Role Inspector** button to open this tool on a team or user. This tool sends one from
+**Give these roles to others...**, which adds the ids of the roles to take over. It arrives through XrmToolBox's `IMessageBusHost` broker as a string payload
 (`RoleHandoff`), not an object: the two tools are separately built assemblies that cannot name
 each other's types. The host cold-launches this tool if it isn't open, and delivers the message
 *immediately* after showing it — possibly before there is a connection or any loaded data — so a
 handoff is stashed and applied when it can be (`OpenHandoff`).
 _Avoid_: Deep link, integration message.
+
+**Holder** (Role mode):
+A user who has the selected role, directly or as a member of a team that has it. A user with several
+ways to the role is one Holder in the total and one row per way in the lists.
+_Avoid_: Role member, assignee.
 
 **Team Member** (Team mode):
 A user who belongs to a team via `teammembership`. Team mode's picker/detail carries no

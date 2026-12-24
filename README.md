@@ -1,13 +1,14 @@
 # Modernized BU Security Role Inspector — XrmToolBox plugin
 
-A **read-only** XrmToolBox plugin with two modes, switched via a **Users | Teams** toggle above
-the master list:
+A **read-only** XrmToolBox plugin with three modes, switched via a **Users | Teams | Roles** toggle
+above the master list:
 
 - **User mode**: pick a Dataverse user and see every security role they effectively hold —
   assigned straight to them (a **Direct Assignment**), or held because they're a member of a
   team that itself holds the role (a **Team-Derived Assignment**).
 - **Team mode**: pick a team and see the roles associated straight to it, plus its member
   users.
+- **Role mode**: pick a role and see who has it, directly or through a team.
 
 Built for orgs on the **modernized business units** (matrix data-access) model, where a role's
 business unit is independent of the user's or team's own business unit — so each role row also
@@ -52,6 +53,29 @@ plugin.
   Business Units as pills, the team's own marked **(own)** — followed by a **Team
   members** band listing the member users, each disabled member carrying a `disabled` pill.
 
+### Role mode
+
+- **Load / Refresh Roles** lists every security role once per business unit, because each copy is
+  assigned on its own. Each row shows how many users have it directly and how many teams have it.
+  **Hide roles that nobody has** is checked by default.
+- Selecting a role shows who has it. **Cards** starts with the number of different users, then lists
+  the users with the role directly, then every team with its members. **Grid** has one row per user
+  and way they get the role, and the teams below.
+- **Hierarchy** marks the role's business unit and shows in which business units its users and teams are.
+- Only the copy you picked counts. The same role in another business unit is another row.
+- Disabled users are listed and marked. Records your privileges hide are missing from the counts.
+
+### Give these roles to others
+
+Select a user or team and click **Give these roles to others...** in the toolbar. The
+[Modernized BU Security Role Assigner](https://github.com/martintoelk/Modernized-BU-Security-Role-Assigner)
+opens on the same connection with these roles checked. You choose there who gets them, and nothing
+changes before you confirm. For a user only the direct roles are taken over; roles through a team
+come with the membership of that team.
+
+It needs a Role Assigner version that can take over roles. An older one opens, but ignores them. Assigning
+needs the usual privileges in Dataverse; this tool still only reads.
+
 ### Export
 
 **Export** in the toolbar saves a CSV file for Excel, or a diagram. It works once a list is loaded.
@@ -72,11 +96,11 @@ plugin.
 - Names that Excel would run as a formula get an apostrophe in front.
 - The files hold names and sign-in names of people. Store and share them accordingly.
 
-### In both modes
+### In all modes
 
 - **Hierarchy**, next to **Grid** and **Cards**, shows the business units as a tree. For the selected user or team it
   marks their own business unit and names their roles at the business unit each role belongs to. Depending on its
-  access levels, a role can also reach others.
+  access levels, a role can also reach others. For a role, see Role mode.
 - The status bar always names the **environment** you are connected to. After switching to another
   connection, or impersonating another user, the lists are emptied and say so; nothing is loaded until you ask for it.
 - An empty list says why it is empty.
@@ -118,13 +142,13 @@ copying them can cause version conflicts. Restart XrmToolBox; the plugin appears
 ## Use
 
 1. Open the plugin and connect to an environment.
-2. Pick **Users** or **Teams** from the toggle above the master list (Users by default).
-3. Click **Load / Refresh Users** (or **Load / Refresh Teams**, if you switched modes).
+2. Pick **Users**, **Teams** or **Roles** from the toggle above the master list (Users by default).
+3. Click **Load / Refresh Users** (the button names the mode you are in).
 4. Optionally type in the filter box above the list to narrow by name or Business Unit. In
   User mode, disabled users are hidden by default; uncheck **Hide disabled users** to include
   them. In Team mode, **Ignore Agent Teams** and **Ignore Access Teams** are checked by default;
   uncheck either one to include that team category while preserving the other filter.
-5. Select a user or team — its detail and results load automatically.
+5. Select a user, team or role — its detail and results load automatically.
 6. In User mode, read the header: name, Business Unit, a **DISABLED** badge if the user
    is disabled, and the counts of direct roles and roles through teams. Toggle **Grid | Cards** to switch how
    the results are shown; both reflect the same underlying data, so switching is instant and
@@ -164,19 +188,20 @@ See `CONTEXT.md` for the full glossary; the short version:
 
 | File | Purpose |
 |------|---------|
-| `UserTeamRoleInspector.Core/TeamRoleInspectionService.cs` | Query/aggregation logic (direct + team-derived roles for User mode, team roles + members for Team mode), depends only on `IOrganizationService` |
-| `UserTeamRoleInspector.Core/Models.cs` | `UserItem`, `Assignment`, `UserRoleInspectionResult`, `AssignmentSource`, `TeamItem`, `TeamRoleItem`, `TeamMemberItem`, `TeamDetailResult` |
+| `UserTeamRoleInspector.Core/TeamRoleInspectionService.cs` | Query/aggregation logic (direct + team-derived roles for User mode, team roles + members for Team mode, holders for Role mode), depends only on `IOrganizationService` |
+| `UserTeamRoleInspector.Core/Models.cs` | `UserItem`, `Assignment`, `UserRoleInspectionResult`, `AssignmentSource`, `TeamItem`, `TeamRoleItem`, `TeamMemberItem`, `TeamDetailResult`, `RoleItem`, `RoleTeamItem`, `RoleDetailResult` |
 | `UserTeamRoleInspector.Core/ExportTable.cs` | The exported table and how it becomes a CSV file; no library needed |
 | `UserTeamRoleInspector.Core/BusinessUnitDiagram.cs` | Draws the business unit hierarchy for draw.io and Mermaid |
 | `UserTeamRoleInspector.Core/ToolSession.cs` | State machine: which connection the rows belong to and which read may run or be shown |
 | `UserTeamRoleInspector.Core/CardRows.cs` | What the card view shows and what a screen reader says for each row; keyboard movement between rows |
-| `UserTeamRoleInspector.Core/RoleHandoff.cs` | Reader for the payload the Role Assigner hands over the message bus |
+| `UserTeamRoleInspector.Core/RoleHandoff.cs` | The payload both role tools send each other over the message bus |
 | `UserTeamRoleInspector.Core/UserTeamRoleInspector.Core.csproj` | Class library (net48), no WinForms/XTB dependency |
 | `UserTeamRoleInspector/Plugin.cs` | XrmToolBox export/metadata (the plugin factory) |
-| `UserTeamRoleInspector/UserTeamRoleInspectorControl.cs` | UI wiring, threading (`WorkAsync`), User/Team mode switch, calls into Core |
-| `UserTeamRoleInspector/UserTeamRoleInspectorControl.Designer.cs` | WinForms UI (master-detail layout, User/Team and Grid/Cards toggles) |
+| `UserTeamRoleInspector/UserTeamRoleInspectorControl.cs` | UI wiring, threading (`WorkAsync`), User/Team/Role mode switch, calls into Core |
+| `UserTeamRoleInspector/UserTeamRoleInspectorControl.Designer.cs` | WinForms UI (master-detail layout, mode and view toggles) |
+| `UserTeamRoleInspector/OtherTool.cs` | Finds the installed Role Assigner under its new or old name |
 | `UserTeamRoleInspector/CardListView.cs` | Self-drawn, self-scrolling card list: section bands with counts, one row per role, Business Units as pills |
-| `UserTeamRoleInspector/PillButton.cs` | One half of the Users/Teams and Grid/Cards toggles |
+| `UserTeamRoleInspector/PillButton.cs` | One button of the Users/Teams/Roles and Grid/Cards/Hierarchy toggles |
 | `UserTeamRoleInspector/UserTeamRoleInspector.csproj` | SDK-style project (net48, WinForms), references Core |
 
 ## License

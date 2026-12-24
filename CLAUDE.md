@@ -34,11 +34,16 @@ leaves the tool usable, and a switched connection only raises `ConnectionUpdated
 ## Inter-tool handoff
 
 `UserTeamRoleInspectorControl` implements XrmToolBox's `IMessageBusHost` so "Modernized BU Security
-Role Assigner" can open this tool on a specific team or user. Receive-only: `OnOutgoingMessage`
-exists because the interface demands it and is never raised (hence the `#pragma warning disable
-67`).
+Role Assigner" can open this tool on a specific team or user, and so that **Give these roles to
+others...** can open the Assigner with a user's or team's roles.
 
-- The payload is a **string** with a documented format, parsed by
+- Sending: the payload holds the record and role ids; the Assigner reads the names again. `OtherTool`
+  picks the installed name, because the host matches it exactly and the Assigner was renamed. The
+  version under the old name can't take over roles, so then nothing is sent and the user is told.
+- Only what is on screen and fully read can be given (`SetGiveable`): direct roles of a user, roles of
+  a team. A change of the selection, mode or connection takes it away.
+
+- The payload is a **string** with a documented format, read and written by
   `UserTeamRoleInspector.Core/RoleHandoff.cs`. The sender has its own copy of the format in its
   own repo; nothing is shared at build time, so the two must be kept in step by hand.
   `RoleHandoffTests` on both sides parses/produces the *same literal payloads* for that reason -

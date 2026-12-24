@@ -223,36 +223,81 @@ namespace UserTeamRoleInspector.Core
                 .ToList();
         }
 
-        private List<TeamMemberItem> GetTeamMembers(Guid teamId)
+        private List<TeamMemberItem> GetTeamMembers(Guid teamId) =>
+            ReadLinkedUsers(TeamMembership.EntityLogicalName, TeamMembership.Fields.SystemUserId, TeamMembership.Fields.TeamId, teamId);
+
+        /// <summary>The users that an intersect table links to one team or role, by name.</summary>
+        private List<TeamMemberItem> ReadLinkedUsers(string table, string userColumn, string otherColumn, Guid otherId)
         {
             var query = new QueryExpression(SystemUser.EntityLogicalName)
             {
-                ColumnSet = new ColumnSet(SystemUser.Fields.FullName, SystemUser.Fields.IsDisabled),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
+                ColumnSet = new ColumnSet(SystemUser.Fields.FullName, SystemUser.Fields.BusinessUnitId, SystemUser.Fields.IsDisabled)
             };
-            var link = query.AddLink(TeamMembership.EntityLogicalName, SystemUser.Fields.SystemUserId, TeamMembership.Fields.SystemUserId);
-            link.LinkCriteria.AddCondition(TeamMembership.Fields.TeamId, ConditionOperator.Equal, teamId);
+            query.AddLink(table, SystemUser.Fields.SystemUserId, userColumn).LinkCriteria.AddCondition(otherColumn, ConditionOperator.Equal, otherId);
 
-            var list = new List<TeamMemberItem>();
-            EntityCollection ec;
-            do
-            {
-                ec = _service.RetrieveMultiple(query);
-                foreach (var u in ec.Entities.Select(e => e.ToEntity<SystemUser>()))
+            return ReadAll<SystemUser>(query, SystemUser.Fields.SystemUserId)
+                .Select(u => new TeamMemberItem
                 {
-                    list.Add(new TeamMemberItem
-                    {
-                        UserId = u.Id,
-                        Name = u.FullName,
-                        IsDisabled = u.IsDisabled ?? false
-                    });
-                }
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = ec.PagingCookie;
-            }
-            while (ec.MoreRecords);
+                    UserId = u.Id,
+                    Name = u.FullName,
+                    BusinessUnitId = u.BusinessUnitId?.Id ?? Guid.Empty,
+                    BusinessUnitName = u.BusinessUnitId?.Name ?? string.Empty,
+                    IsDisabled = u.IsDisabled ?? false
+                })
+                .OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
 
-            return list;
+        /// <summary>All roles for the picker, one per business unit's copy, with how many users and teams have each.</summary>
+        public List<RoleItem> RetrieveRoles()
+        {
+            var users = Count(ReadAll<SystemUserRoles>(SystemUserRoles.EntityLogicalName, SystemUserRoles.Fields.SystemUserRoleId, SystemUserRoles.Fields.RoleId), r => r.RoleId);
+            var teams = Count(ReadAll<TeamRoles>(TeamRoles.EntityLogicalName, TeamRoles.Fields.TeamRoleId, TeamRoles.Fields.RoleId), r => r.RoleId);
+            return ReadRoles().Values
+                .Select(r => new RoleItem
+                {
+                    Id = r.Id,
+                    Name = r.Name,
+                    BusinessUnitId = r.BusinessUnitId?.Id ?? Guid.Empty,
+                    BusinessUnitName = r.BusinessUnitId?.Name ?? string.Empty,
+                    UserCount = users.TryGetValue(r.Id, out var userCount) ? userCount : 0,
+                    TeamCount = teams.TryGetValue(r.Id, out var teamCount) ? teamCount : 0
+                })
+                .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(r => r.BusinessUnitName, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        /// <summary>Who has a role: users directly, and teams with their members.</summary>
+        public RoleDetailResult GetRoleDetail(Guid roleId)
+        {
+            var role = _service.Retrieve(Role.EntityLogicalName, roleId, new ColumnSet(Role.Fields.Name, Role.Fields.BusinessUnitId)).ToEntity<Role>();
+            var query = new QueryExpression(Team.EntityLogicalName)
+            {
+                ColumnSet = new ColumnSet(Team.Fields.Name, Team.Fields.BusinessUnitId, Team.Fields.TeamType)
+            };
+            query.AddLink(TeamRoles.EntityLogicalName, Team.Fields.TeamId, TeamRoles.Fields.TeamId).LinkCriteria.AddCondition(TeamRoles.Fields.RoleId, ConditionOperator.Equal, roleId);
+
+            return new RoleDetailResult
+            {
+                RoleId = role.Id,
+                RoleName = role.Name,
+                BusinessUnitId = role.BusinessUnitId?.Id ?? Guid.Empty,
+                BusinessUnitName = role.BusinessUnitId?.Name ?? string.Empty,
+                Users = ReadLinkedUsers(SystemUserRoles.EntityLogicalName, SystemUserRoles.Fields.SystemUserId, SystemUserRoles.Fields.RoleId, roleId),
+                Teams = ReadAll<Team>(query, Team.Fields.TeamId)
+                    .OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .Select(t => new RoleTeamItem
+                    {
+                        Id = t.Id,
+                        Name = t.Name,
+                        BusinessUnitId = t.BusinessUnitId?.Id ?? Guid.Empty,
+                        BusinessUnitName = t.BusinessUnitId?.Name ?? string.Empty,
+                        TeamType = GetTeamTypeLabel(t.TeamType),
+                        Members = GetTeamMembers(t.Id)
+                    })
+                    .ToList()
+            };
         }
 
         public UserRoleInspectionResult GetAssignments(Guid userId)
@@ -579,13 +624,12 @@ namespace UserTeamRoleInspector.Core
                 .ToLookup(r => r.TeamId.GetValueOrDefault(), r => r.RoleId.GetValueOrDefault());
 
         /// <summary>All rows of a table. In the order of its key, because only a unique order pages without gaps.</summary>
-        private List<T> ReadAll<T>(string table, string key, params string[] columns) where T : Entity
+        private List<T> ReadAll<T>(string table, string key, params string[] columns) where T : Entity =>
+            ReadAll<T>(new QueryExpression(table) { ColumnSet = new ColumnSet(columns) }, key);
+
+        private List<T> ReadAll<T>(QueryExpression query, string key) where T : Entity
         {
-            var query = new QueryExpression(table)
-            {
-                ColumnSet = new ColumnSet(columns),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
-            };
+            query.PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 };
             query.AddOrder(key, OrderType.Ascending);
 
             var list = new List<T>();

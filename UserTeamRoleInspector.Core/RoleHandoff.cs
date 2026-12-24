@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace UserTeamRoleInspector.Core
 {
     /// <summary>
     /// The payload "Modernized BU Security Role Assigner" hands this tool over XrmToolBox's message
-    /// bus: "here is the team or user I have selected - show me its roles".
+    /// bus: "here is the team or user I have selected - show me its roles". This tool sends the same format back with
+    /// <see cref="RoleIds"/>: "give these roles of that team or user to somebody else".
     /// <para>
     /// <b>This is a wire format, not an object contract.</b> The sender ships as a separate
     /// plugin assembly from a separate repo and the two never reference each other, so an
@@ -17,7 +19,7 @@ namespace UserTeamRoleInspector.Core
     /// </para>
     /// <para>
     /// Format: <c>xtbrolehandoff:v=1&amp;entity=team&amp;id=&lt;guid&gt;&amp;name=&lt;name&gt;</c>,
-    /// optionally <c>&amp;buid=&lt;guid&gt;&amp;bu=&lt;name&gt;</c>. Values are escaped with
+    /// optionally <c>&amp;buid=&lt;guid&gt;&amp;bu=&lt;name&gt;</c> and <c>&amp;roles=&lt;guid&gt;,&lt;guid&gt;</c>. Values are escaped with
     /// <see cref="Uri.EscapeDataString"/>, since Dataverse names may contain any of the
     /// separators. Keys may be added while <c>v</c> stays 1 - unknown keys are ignored - so
     /// <c>v</c> only moves when the meaning of an existing key changes, and we refuse a version
@@ -43,6 +45,13 @@ namespace UserTeamRoleInspector.Core
 
         /// <summary>Owning business unit's name, when the sender knew it.</summary>
         public string BusinessUnitName { get; set; }
+
+        /// <summary>Roles to give to somebody else. Only sent, never read here.</summary>
+        public IReadOnlyList<Guid> RoleIds { get; set; } = new Guid[0];
+
+        /// <summary>What is sent to the Role Assigner. It reads every name again, so only the ids count.</summary>
+        public string ToPayload() =>
+            $"{Prefix}v={Version}&entity={Entity}&id={Id:D}&name={Uri.EscapeDataString(Name ?? "")}&roles={string.Join(",", RoleIds.Select(id => id.ToString("D")))}";
 
         /// <summary>
         /// Reads a handoff off a <c>MessageBusEventArgs.TargetArgument</c>. That argument is

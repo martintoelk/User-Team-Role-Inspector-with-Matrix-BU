@@ -91,7 +91,7 @@ namespace UserTeamRoleInspector.Core
         internal static string Join(params string[] parts) => string.Join(", ", parts.Where(p => !string.IsNullOrEmpty(p)));
     }
 
-    /// <summary>Turns what was read about a user or team into the rows of the card view.</summary>
+    /// <summary>Turns what was read about a user, team or role into the rows of the card view.</summary>
     public static class CardRows
     {
         /// <summary>A band for the direct roles and one per team, each with one entry per role name. A
@@ -144,17 +144,69 @@ namespace UserTeamRoleInspector.Core
             return rows;
         }
 
+        /// <summary>How many have the role, then the users who have it directly, and a band per team with its members.</summary>
+        public static List<CardRow> ForRole(RoleDetailResult result)
+        {
+            var all = result.AllUsers();
+            var disabled = all.Count(u => u.IsDisabled);
+            var rows = new List<CardRow>
+            {
+                CardRow.Note($"{Count(all.Count, "user has", "users have")} this role"
+                    + (all.Count == 0 ? "" : $": {result.Users.Count} directly, {result.Teams.SelectMany(t => t.Members).Select(m => m.UserId).Distinct().Count()} through teams")
+                    + (disabled == 0 ? "." : $". {Count(disabled, "of them is", "of them are")} disabled.")),
+                CardRow.Section("Users with this role directly", null, result.Users.Count, CardAccent.Own)
+            };
+            if (result.Users.Count == 0) rows.Add(CardRow.Note("No user has this role directly."));
+            AddUsers(result.Users, "direct");
+
+            if (result.Teams.Count == 0)
+            {
+                rows.Add(CardRow.Section("Users through teams", null, 0, CardAccent.Derived));
+                rows.Add(CardRow.Note("No team has this role."));
+            }
+            foreach (var team in result.Teams)
+            {
+                rows.Add(CardRow.Section("Through team: " + team.Name, $"Business unit: {team.BusinessUnitName}, {team.TeamType}", team.Members.Count, CardAccent.Derived));
+                if (team.Members.Count == 0) rows.Add(CardRow.Note("This team has no members."));
+                AddUsers(team.Members, "through team " + team.Name);
+            }
+            return rows;
+
+            void AddUsers(List<TeamMemberItem> users, string source)
+            {
+                for (var i = 0; i < users.Count; i++)
+                {
+                    var pills = new List<CardPill> { new CardPill(users[i].BusinessUnitName, CardPillStyle.Neutral) };
+                    if (users[i].IsDisabled) pills.Insert(0, new CardPill("disabled", CardPillStyle.Alert));
+                    rows.Add(CardRow.Entry(users[i].Name, pills,
+                        CardRow.Join(users[i].Name, source, "business unit " + users[i].BusinessUnitName, users[i].IsDisabled ? "disabled" : null), i % 2 == 1));
+                }
+            }
+        }
+
+        private static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
+
         /// <summary>The business units as a tree, marked with the user's own one and the roles that belong to each.</summary>
         public static List<CardRow> HierarchyForUser(IList<BusinessUnitItem> units, UserRoleInspectionResult result) =>
-            Hierarchy(units, "User's business unit", result.HomeBusinessUnitId, result.HomeBusinessUnitName,
+            Hierarchy(units, "User's business unit", result.HomeBusinessUnitId, result.HomeBusinessUnitName, RolesBelong, RolesReach,
                 result.Assignments.OrderBy(a => a.Source).Select(a => (a.RoleBusinessUnitId, a.RoleBusinessUnitName, a.Source == AssignmentSource.Direct
                     ? new CardPill(a.RoleName + " (direct)", CardPillStyle.Neutral)
                     : new CardPill(a.RoleName + " (through team)", CardPillStyle.Derived))));
 
         /// <summary>The business units as a tree, marked with the team's own one and the roles that belong to each.</summary>
         public static List<CardRow> HierarchyForTeam(IList<BusinessUnitItem> units, TeamDetailResult result) =>
-            Hierarchy(units, "Team's business unit", result.BusinessUnitId, result.BusinessUnitName,
+            Hierarchy(units, "Team's business unit", result.BusinessUnitId, result.BusinessUnitName, RolesBelong, RolesReach,
                 result.Roles.Select(r => (r.RoleBusinessUnitId, r.RoleBusinessUnitName, new CardPill(r.RoleName, CardPillStyle.Neutral))));
+
+        private const string RolesBelong = "Roles belong to";
+        private const string RolesReach = " Depending on its access levels, a role can also reach others.";
+
+        /// <summary>The business units as a tree, marked with the role's own one and where the users and teams are that have it.</summary>
+        public static List<CardRow> HierarchyForRole(IList<BusinessUnitItem> units, RoleDetailResult result) =>
+            Hierarchy(units, "Role's business unit", result.BusinessUnitId, result.BusinessUnitName, "Users and teams with this role are in", "",
+                result.AllUsers().GroupBy(u => (u.BusinessUnitId, u.BusinessUnitName))
+                    .Select(g => (g.Key.BusinessUnitId, g.Key.BusinessUnitName, new CardPill(Count(g.Count(), "user", "users"), CardPillStyle.Neutral)))
+                    .Concat(result.Teams.Select(t => (t.BusinessUnitId, t.BusinessUnitName, new CardPill("Team: " + t.Name, CardPillStyle.Derived)))));
 
         /// <summary>The business units as a tree, for when nothing is selected.</summary>
         public static List<CardRow> Hierarchy(IList<BusinessUnitItem> units) =>
@@ -167,16 +219,16 @@ namespace UserTeamRoleInspector.Core
         /// Notes first, then one row per business unit. In a large tree the roles can be far away from each
         /// other, so the first note says where to look.
         /// </summary>
-        private static List<CardRow> Hierarchy(IList<BusinessUnitItem> units, string homeText, Guid homeId, string homeName, IEnumerable<(Guid UnitId, string UnitName, CardPill Pill)> held)
+        private static List<CardRow> Hierarchy(IList<BusinessUnitItem> units, string homeText, Guid homeId, string homeName, string lead, string hint, IEnumerable<(Guid UnitId, string UnitName, CardPill Pill)> held)
         {
             var roles = held.ToLookup(h => h.UnitId);
             var known = new HashSet<Guid>(units.Select(u => u.Id));
             var used = units.Where(u => roles.Contains(u.Id)).Select(u => u.Name).ToList();
             var rows = new List<CardRow>
             {
-                CardRow.Note($"Roles belong to {used.Count} of {units.Count} business units"
+                CardRow.Note($"{lead} {used.Count} of {units.Count} business units"
                     + (used.Count == 0 ? "" : ": " + string.Join(", ", used.Take(MaxNamed)) + (used.Count > MaxNamed ? $" and {used.Count - MaxNamed} more" : ""))
-                    + ". Depending on its access levels, a role can also reach others.")
+                    + "." + hint)
             };
 
             // What the tree can't show has to be said, or it would look as if there were no such roles.

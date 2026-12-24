@@ -11,6 +11,7 @@ namespace UserTeamRoleInspector
         private ToolStrip toolStrip;
         private ToolStripButton tsbLoad;
         private ToolStripDropDownButton tsbExport;
+        private ToolStripButton tsbGiveRoles;
         private ToolStripMenuItem tsmExportUsers;
         private ToolStripMenuItem tsmExportTeams;
         private ToolStripMenuItem tsmExportBusinessUnits;
@@ -22,10 +23,12 @@ namespace UserTeamRoleInspector
         private Panel pickerModePill;
         private PillButton btnPillModeUsers;
         private PillButton btnPillModeTeams;
+        private PillButton btnPillModeRoles;
 
         private Label lblUsers;
         private TextBox txtUserFilter;
         private CheckBox chkHideDisabled;
+        private CheckBox chkHideUnused;
         private CheckBox chkIgnoreAgentTeams;
         private CheckBox chkIgnoreAccessTeams;
         private ListView lbUsers;
@@ -61,6 +64,7 @@ namespace UserTeamRoleInspector
             this.toolStrip = new ToolStrip();
             this.tsbLoad = new ToolStripButton();
             this.tsbExport = new ToolStripDropDownButton();
+            this.tsbGiveRoles = new ToolStripButton();
             this.tsmExportUsers = new ToolStripMenuItem();
             this.tsmExportTeams = new ToolStripMenuItem();
             this.tsmExportBusinessUnits = new ToolStripMenuItem();
@@ -72,10 +76,12 @@ namespace UserTeamRoleInspector
             this.pickerModePill = new Panel();
             this.btnPillModeUsers = new PillButton();
             this.btnPillModeTeams = new PillButton();
+            this.btnPillModeRoles = new PillButton();
 
             this.lblUsers = new Label();
             this.txtUserFilter = new TextBox();
             this.chkHideDisabled = new CheckBox();
+            this.chkHideUnused = new CheckBox();
             this.chkIgnoreAgentTeams = new CheckBox();
             this.chkIgnoreAccessTeams = new CheckBox();
             this.lbUsers = new ListView();
@@ -133,7 +139,13 @@ namespace UserTeamRoleInspector
             this.tsmExportMermaid.Click += new System.EventHandler(this.tsmExportMermaid_Click);
             this.tsbExport.DropDownItems.AddRange(new ToolStripItem[] { this.tsmExportUsers, this.tsmExportTeams, this.tsmExportBusinessUnits, this.tsmExportDrawio, this.tsmExportMermaid });
 
-            this.toolStrip.Items.AddRange(new ToolStripItem[] { this.tsbLoad, this.tsbExport });
+            this.tsbGiveRoles.DisplayStyle = ToolStripItemDisplayStyle.Text;
+            this.tsbGiveRoles.Enabled = false;
+            this.tsbGiveRoles.Text = "Give these roles to others...";
+            this.tsbGiveRoles.ToolTipText = "Opens the Role Assigner with the direct roles of the selected user, or the roles of the selected team, checked.\r\nYou choose there who gets them. This tool changes nothing.";
+            this.tsbGiveRoles.Click += new System.EventHandler(this.tsbGiveRoles_Click);
+
+            this.toolStrip.Items.AddRange(new ToolStripItem[] { this.tsbLoad, this.tsbExport, this.tsbGiveRoles });
             this.toolStrip.Location = new System.Drawing.Point(0, 0);
             this.toolStrip.GripStyle = ToolStripGripStyle.Hidden;
             this.toolStrip.TabStop = true;
@@ -153,7 +165,7 @@ namespace UserTeamRoleInspector
             // Left: master list
             // ---- Users|Teams segmented toggle, above the master list ----
             this.pickerModePill.Location = new Point(2, 4);
-            this.pickerModePill.Size = new Size(160, 26);
+            this.pickerModePill.Size = new Size(240, 26);
 
             ConfigurePill(this.btnPillModeUsers, "Users", new Rectangle(0, 0, 80, 26));
             this.btnPillModeUsers.Click += new System.EventHandler(this.btnPillModeUsers_Click);
@@ -161,8 +173,12 @@ namespace UserTeamRoleInspector
             ConfigurePill(this.btnPillModeTeams, "Teams", new Rectangle(80, 0, 80, 26));
             this.btnPillModeTeams.Click += new System.EventHandler(this.btnPillModeTeams_Click);
 
+            ConfigurePill(this.btnPillModeRoles, "Roles", new Rectangle(160, 0, 80, 26));
+            this.btnPillModeRoles.Click += new System.EventHandler(this.btnPillModeRoles_Click);
+
             this.pickerModePill.Controls.Add(this.btnPillModeUsers);
             this.pickerModePill.Controls.Add(this.btnPillModeTeams);
+            this.pickerModePill.Controls.Add(this.btnPillModeRoles);
 
             var modeHost = new Panel { Dock = DockStyle.Top, Height = 34, TabIndex = 0 };
             modeHost.Controls.Add(this.pickerModePill);
@@ -185,6 +201,15 @@ namespace UserTeamRoleInspector
             this.chkHideDisabled.Checked = true;
             this.chkHideDisabled.TabIndex = 2;
             this.chkHideDisabled.CheckedChanged += new System.EventHandler(this.chkHideDisabled_CheckedChanged);
+
+            this.chkHideUnused.Text = "Hide roles that nobody has";
+            this.chkHideUnused.Dock = DockStyle.Top;
+            this.chkHideUnused.AutoSize = true;
+            this.chkHideUnused.Padding = new Padding(2, 4, 0, 4);
+            this.chkHideUnused.Checked = true;
+            this.chkHideUnused.TabIndex = 2;
+            this.chkHideUnused.Visible = false;
+            this.chkHideUnused.CheckedChanged += new System.EventHandler(this.chkHideUnused_CheckedChanged);
 
             this.chkIgnoreAgentTeams.Text = "Ignore Agent Teams";
             this.chkIgnoreAgentTeams.Dock = DockStyle.Top;
@@ -225,6 +250,7 @@ namespace UserTeamRoleInspector
             // NOTE: add order = docked controls draw top-most last, so add Fill first, then the Top items.
             listPanel.Controls.Add(listHost);
             listPanel.Controls.Add(this.chkHideDisabled);
+            listPanel.Controls.Add(this.chkHideUnused);
             listPanel.Controls.Add(this.chkIgnoreAgentTeams);
             listPanel.Controls.Add(this.chkIgnoreAccessTeams);
             listPanel.Controls.Add(userFilterBox);

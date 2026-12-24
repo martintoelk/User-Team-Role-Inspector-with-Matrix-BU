@@ -23,13 +23,14 @@ namespace UserTeamRoleInspector
         // Which dataset the master list currently shows. The list, filter box, detail card and
         // results grids are all shared controls whose content/labels swap per mode - there is no
         // separate Team screen.
-        private enum PickerMode { Users, Teams }
+        private enum PickerMode { Users, Teams, Roles }
         private PickerMode _mode = PickerMode.Users;
 
         // Full, unfiltered caches. lbUsers is populated from whichever one matches _mode (with the
         // text filter, and for Users, the hide-disabled checkbox, applied).
         private List<UserItem> _allUsers = new List<UserItem>();
         private List<TeamItem> _allTeams = new List<TeamItem>();
+        private List<RoleItem> _allRoles = new List<RoleItem>();
         // In the order of the tree. Read again with every list.
         private List<BusinessUnitItem> _businessUnits = new List<BusinessUnitItem>();
         // Why there are none. The roles are there without them.
@@ -38,6 +39,7 @@ namespace UserTeamRoleInspector
         // Parallel to lbUsers.Items for the active mode: which item each visible row maps to.
         private List<UserItem> _filteredUsers = new List<UserItem>();
         private List<TeamItem> _filteredTeams = new List<TeamItem>();
+        private List<RoleItem> _filteredRoles = new List<RoleItem>();
 
         // Which lists have been read from the current connection. Not the same as "has rows".
         private readonly HashSet<PickerMode> _loaded = new HashSet<PickerMode>();
@@ -110,6 +112,7 @@ namespace UserTeamRoleInspector
             _loaded.Clear();
             _allUsers = new List<UserItem>();
             _allTeams = new List<TeamItem>();
+            _allRoles = new List<RoleItem>();
             _businessUnits = new List<BusinessUnitItem>();
             PopulateList();
         }
@@ -171,6 +174,8 @@ namespace UserTeamRoleInspector
 
         private void chkHideDisabled_CheckedChanged(object sender, EventArgs e) => PopulateList();
 
+        private void chkHideUnused_CheckedChanged(object sender, EventArgs e) => PopulateList();
+
         private void chkIgnoreAgentTeams_CheckedChanged(object sender, EventArgs e)
         {
             if (_mode != PickerMode.Teams) return;
@@ -191,17 +196,25 @@ namespace UserTeamRoleInspector
                 if (selected == null) { ClearDetail(); return; }
                 LoadAssignments(selected);
             }
-            else
+            else if (_mode == PickerMode.Teams)
             {
                 var selected = GetSelectedTeam();
                 if (selected == null) { ClearDetail(); return; }
                 LoadTeamDetail(selected);
+            }
+            else
+            {
+                var selected = GetSelectedRole();
+                if (selected == null) { ClearDetail(); return; }
+                LoadRoleDetail(selected);
             }
         }
 
         private void btnPillModeUsers_Click(object sender, EventArgs e) => SwitchMode(PickerMode.Users);
 
         private void btnPillModeTeams_Click(object sender, EventArgs e) => SwitchMode(PickerMode.Teams);
+
+        private void btnPillModeRoles_Click(object sender, EventArgs e) => SwitchMode(PickerMode.Roles);
 
         // Switching the toggle shows what is already there; it never re-queries Dataverse.
         private void btnPillGrid_Click(object sender, EventArgs e) => ShowView(btnPillGrid);
@@ -226,44 +239,56 @@ namespace UserTeamRoleInspector
             _mode = mode;
             ConfigureMode();
 
-            // Both modes have sections the cards can band up - direct/per-team in user mode, the
-            // team's own roles and its members in team mode - so the toggle stays available in both.
-            // The business units are the same for both, so the hierarchy may stay.
+            // Every mode has sections the cards can band up, so the toggle stays available. The business
+            // units are the same for all, so the hierarchy may stay.
             if (!btnPillHierarchy.Checked) ShowView(btnPillCards);
 
             ClearDetail();
             PopulateList();
         }
 
+        /// <summary>What to show for the current mode.</summary>
+        private T ByMode<T>(T users, T teams, T roles) =>
+            _mode == PickerMode.Users ? users : _mode == PickerMode.Teams ? teams : roles;
+
         private void ConfigureMode()
         {
-            var isUsers = _mode == PickerMode.Users;
-            (isUsers ? btnPillModeUsers : btnPillModeTeams).Checked = true;
+            ByMode(btnPillModeUsers, btnPillModeTeams, btnPillModeRoles).Checked = true;
 
-            lblUsers.Text = isUsers ? "Users" : "Teams";
-            chkHideDisabled.Visible = isUsers;
-            chkIgnoreAgentTeams.Visible = !isUsers;
-            chkIgnoreAccessTeams.Visible = !isUsers;
-            tsbLoad.Text = isUsers ? "Load / Refresh Users" : "Load / Refresh Teams";
+            lblUsers.Text = ByMode("Users", "Teams", "Roles");
+            chkHideDisabled.Visible = _mode == PickerMode.Users;
+            chkIgnoreAgentTeams.Visible = chkIgnoreAccessTeams.Visible = _mode == PickerMode.Teams;
+            chkHideUnused.Visible = _mode == PickerMode.Roles;
+            tsbLoad.Text = "Load / Refresh " + lblUsers.Text;
 
-            lblDirectHeader.Text = isUsers ? "Direct roles" : "Team roles";
-            lblTeamHeader.Text = isUsers ? "Roles through teams" : "Team members";
+            lblDirectHeader.Text = ByMode("Direct roles", "Team roles", "Users with this role");
+            lblTeamHeader.Text = ByMode("Roles through teams", "Team members", "Teams with this role");
 
-            txtUserFilter.AccessibleName = isUsers ? "Search users" : "Search teams";
+            txtUserFilter.AccessibleName = "Search " + ByMode("users", "teams", "roles");
             lbUsers.AccessibleName = lblUsers.Text;
             dgvDirect.AccessibleName = lblDirectHeader.Text;
             dgvTeam.AccessibleName = lblTeamHeader.Text;
 
-            if (isUsers)
-                ConfigureListView(("Full Name", 0), ("Business Unit", 0), ("Direct", 55), ("Through teams", 105));
-            else
-                ConfigureListView(("Team Name", 0), ("Business Unit", 0), ("Team Type", 100), ("Roles", 50), ("Members", 70));
-
+            dgvDirect.Columns.Clear();
             dgvTeam.Columns.Clear();
-            if (isUsers)
-                ConfigureGrid(dgvTeam, "Role", "Role Business Unit", "Team", "Team Business Unit");
-            else
-                ConfigureGrid(dgvTeam, "Member");
+            switch (_mode)
+            {
+                case PickerMode.Users:
+                    ConfigureListView(("Full Name", 0), ("Business Unit", 0), ("Direct", 55), ("Through teams", 105));
+                    ConfigureGrid(dgvDirect, "Role", "Role Business Unit");
+                    ConfigureGrid(dgvTeam, "Role", "Role Business Unit", "Team", "Team Business Unit");
+                    break;
+                case PickerMode.Teams:
+                    ConfigureListView(("Team Name", 0), ("Business Unit", 0), ("Team Type", 100), ("Roles", 50), ("Members", 70));
+                    ConfigureGrid(dgvDirect, "Role", "Role Business Unit");
+                    ConfigureGrid(dgvTeam, "Member");
+                    break;
+                default:
+                    ConfigureListView(("Role", 0), ("Business Unit", 0), ("Direct users", 90), ("Teams", 55));
+                    ConfigureGrid(dgvDirect, "User", "User Business Unit", "Assigned");
+                    ConfigureGrid(dgvTeam, "Team", "Team Business Unit", "Team Type", "Members");
+                    break;
+            }
         }
 
         // ------------------------------------------------------------------ Message-bus handoff
@@ -274,13 +299,47 @@ namespace UserTeamRoleInspector
         // query with, and possibly before anything is loaded to select from.
         private RoleHandoff _pendingHandoff;
 
-        /// <summary>
-        /// Required by <see cref="IMessageBusHost"/>. This tool only ever receives - it has no
-        /// action that opens another tool - so nothing raises it.
-        /// </summary>
-#pragma warning disable 67 // "never used" is the point: the interface requires it, we only receive.
+        /// <summary>Asks the host to open another tool with a message. The host listens to every tool it shows.</summary>
         public event EventHandler<MessageBusEventArgs> OnOutgoingMessage;
-#pragma warning restore 67
+
+        /// <summary>The Role Assigner's name in its export metadata, which is how the host finds it.</summary>
+        private const string AssignerPluginName = "Modernized BU Security Role Assigner";
+
+        /// <summary>Its name up to version 1.0.19, which ignores what this tool sends.</summary>
+        private const string OldAssignerPluginName = "BU Matrix Security Role Assigner";
+
+        /// <summary>The roles on screen that somebody else can get. Null without any, so also after a switch.</summary>
+        private RoleHandoff _giveable;
+
+        private void SetGiveable(string entity, Guid id, string name, IEnumerable<Guid> roleIds)
+        {
+            var ids = roleIds.Distinct().ToList();
+            _giveable = ids.Count == 0 ? null : new RoleHandoff { Entity = entity, Id = id, Name = name, RoleIds = ids };
+            tsbGiveRoles.Enabled = _giveable != null;
+        }
+
+        /// <summary>
+        /// Opens the Role Assigner with these roles checked. Who gets them, and the confirmation, stay with the
+        /// user there. This tool still only reads.
+        /// </summary>
+        private void tsbGiveRoles_Click(object sender, EventArgs e)
+        {
+            if (_giveable == null) return;
+            if (OtherTool.InstalledName(AssignerPluginName, OldAssignerPluginName) == OldAssignerPluginName)
+            {
+                MessageBox.Show(this, $"The installed Role Assigner is too old to take roles over.\r\n\r\nUpdate it in the Tool Library. It is then called \"{AssignerPluginName}\".",
+                    "Update the Role Assigner", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (OnOutgoingMessage == null)
+            {
+                MessageBox.Show(this, "This XrmToolBox can't pass anything on to another tool. Open the Role Assigner from the tool list instead.",
+                    "Can't open the Role Assigner", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            // If it isn't installed, the host says so.
+            OnOutgoingMessage(this, new MessageBusEventArgs(AssignerPluginName) { TargetArgument = _giveable.ToPayload() });
+        }
 
         /// <summary>
         /// Called by XrmToolBox when another tool targets this one. Today that is "Modernized
@@ -398,7 +457,7 @@ namespace UserTeamRoleInspector
                     PopulateList();
                 });
             }
-            else
+            else if (_mode == PickerMode.Teams)
             {
                 var ignoreAgentTeams = chkIgnoreAgentTeams.Checked;
                 var ignoreAccessTeams = chkIgnoreAccessTeams.Checked;
@@ -406,6 +465,16 @@ namespace UserTeamRoleInspector
                 {
                     (_allTeams, (_businessUnits, _businessUnitsError)) = read;
                     _loaded.Add(PickerMode.Teams);
+                    _changedTo = null;
+                    PopulateList();
+                });
+            }
+            else
+            {
+                Run(SessionJob.Load, "roles", service => (service.RetrieveRoles(), ReadBusinessUnits(service)), read =>
+                {
+                    (_allRoles, (_businessUnits, _businessUnitsError)) = read;
+                    _loaded.Add(PickerMode.Roles);
                     _changedTo = null;
                     PopulateList();
                 });
@@ -437,6 +506,13 @@ namespace UserTeamRoleInspector
             if (!_session.MayStart(SessionJob.Detail)) return;
             ShowHeader(team.Name, team.BusinessUnitName, false, "Reading roles and members...");
             Run(SessionJob.Detail, $"roles of {team.Name}", service => service.GetTeamDetail(team.Id), PopulateTeamDetail);
+        }
+
+        private void LoadRoleDetail(RoleItem role)
+        {
+            if (!_session.MayStart(SessionJob.Detail)) return;
+            ShowHeader(role.Name, role.BusinessUnitName, false, "Reading users and teams...");
+            Run(SessionJob.Detail, $"users and teams with {role.Name}", service => service.GetRoleDetail(role.Id), PopulateRoleDetail);
         }
 
         // Each reads everything again, because the lists can be old and don't hold the roles. Passed to
@@ -533,6 +609,8 @@ namespace UserTeamRoleInspector
 
             // Taken here and not in Work: by the time the worker runs, Service may be another one.
             // A switch makes the read worthless, and it would keep the tool locked until its last page.
+            // Only a detail can still be running here, and nobody waits for that one any more.
+            _stop.Cancel();
             _stop = new CancellationTokenSource();
             var service = new TeamRoleInspectionService(Service, _stop.Token);
 
@@ -632,69 +710,50 @@ namespace UserTeamRoleInspector
 
         private void PopulateList()
         {
-            if (_mode == PickerMode.Users)
-                PopulateUserList();
+            // Before the list it points into is replaced.
+            var selected = GetSelectedUser()?.Id ?? GetSelectedTeam()?.Id ?? GetSelectedRole()?.Id;
+            switch (_mode)
+            {
+                case PickerMode.Users:
+                    _filteredUsers = _allUsers
+                        .Where(u => Match(Filter, u.Name, u.BusinessUnitName))
+                        .Where(u => !chkHideDisabled.Checked || !u.IsDisabled)
+                        .ToList();
+                    ShowRows(_filteredUsers.Select(UserRow), _filteredUsers.FindIndex(u => u.Id == selected));
+                    break;
+                case PickerMode.Teams:
+                    _filteredTeams = _allTeams.Where(t => Match(Filter, t.Name, t.BusinessUnitName)).ToList();
+                    ShowRows(_filteredTeams.Select(TeamRow), _filteredTeams.FindIndex(t => t.Id == selected));
+                    break;
+                default:
+                    _filteredRoles = _allRoles
+                        .Where(r => Match(Filter, r.Name, r.BusinessUnitName))
+                        .Where(r => !chkHideUnused.Checked || r.UserCount + r.TeamCount > 0)
+                        .ToList();
+                    ShowRows(_filteredRoles.Select(RoleRow), _filteredRoles.FindIndex(r => r.Id == selected));
+                    break;
+            }
+        }
+
+        private string Filter => txtUserFilter.Text?.Trim();
+
+        private void ShowRows(IEnumerable<ListViewItem> rows, int selected)
+        {
+            lbUsers.BeginUpdate();
+            lbUsers.Items.Clear();
+            lbUsers.Items.AddRange(rows.ToArray());
+            lbUsers.EndUpdate();
+
+            if (selected >= 0)
+            {
+                SelectListViewIndex(selected);
+                UpdateStatus();
+            }
             else
-                PopulateTeamList();
-        }
-
-        private void PopulateUserList()
-        {
-            var filter = txtUserFilter.Text?.Trim();
-            var previouslySelected = GetSelectedUser()?.Id;
-
-            _filteredUsers = _allUsers
-                .Where(u => Match(filter, u.Name, u.BusinessUnitName))
-                .Where(u => !chkHideDisabled.Checked || !u.IsDisabled)
-                .ToList();
-
-            lbUsers.BeginUpdate();
-            lbUsers.Items.Clear();
-            lbUsers.Items.AddRange(_filteredUsers.Select(UserRow).ToArray());
-            lbUsers.EndUpdate();
-
-            if (previouslySelected.HasValue)
             {
-                var index = _filteredUsers.FindIndex(u => u.Id == previouslySelected.Value);
-                if (index >= 0)
-                {
-                    SelectListViewIndex(index);
-                    UpdateStatus();
-                    return;
-                }
+                // The detail may still be of a row that is no longer in the list.
+                ClearDetail();
             }
-
-            // The detail may still be of a row that is no longer in the list.
-            ClearDetail();
-        }
-
-        private void PopulateTeamList()
-        {
-            var filter = txtUserFilter.Text?.Trim();
-            var previouslySelected = GetSelectedTeam()?.Id;
-
-            _filteredTeams = _allTeams
-                .Where(t => Match(filter, t.Name, t.BusinessUnitName))
-                .ToList();
-
-            lbUsers.BeginUpdate();
-            lbUsers.Items.Clear();
-            lbUsers.Items.AddRange(_filteredTeams.Select(TeamRow).ToArray());
-            lbUsers.EndUpdate();
-
-            if (previouslySelected.HasValue)
-            {
-                var index = _filteredTeams.FindIndex(t => t.Id == previouslySelected.Value);
-                if (index >= 0)
-                {
-                    SelectListViewIndex(index);
-                    UpdateStatus();
-                    return;
-                }
-            }
-
-            // The detail may still be of a row that is no longer in the list.
-            ClearDetail();
         }
 
         private void SelectListViewIndex(int index)
@@ -721,19 +780,26 @@ namespace UserTeamRoleInspector
                 ToolTipText = $"{t.Name}\r\n{t.BusinessUnitName}\r\n{t.TeamType}"
             };
 
+        private static ListViewItem RoleRow(RoleItem r) =>
+            new ListViewItem(new[] { r.Name, r.BusinessUnitName, r.UserCount.ToString(), r.TeamCount.ToString() })
+            {
+                ToolTipText = $"{r.Name}\r\n{r.BusinessUnitName}"
+            };
+
         /// <summary>For when no row is selected. A detail still being read would belong to none.</summary>
         private void ClearDetail()
         {
             _session.CancelDetail();
-            var isUsers = _mode == PickerMode.Users;
             if (_loaded.Contains(_mode))
-                ShowHeader(isUsers ? "Select a user" : "Select a team", "", false, isUsers
-                    ? "Select a user to see the roles they hold."
-                    : "Select a team to see its roles and members.");
+                ShowHeader("Select a " + Noun, "", false, ByMode(
+                    "Select a user to see the roles they hold.",
+                    "Select a team to see its roles and members.",
+                    "Select a role to see who has it, directly and through teams."));
             else
-                ShowHeader(isUsers ? "No users loaded" : "No teams loaded", "", false, isUsers
-                    ? "Shows the security roles a user holds, directly and through teams."
-                    : "Shows the security roles a team holds, and its members.");
+                ShowHeader($"No {Noun}s loaded", "", false, ByMode(
+                    "Shows the security roles a user holds, directly and through teams.",
+                    "Shows the security roles a team holds, and its members.",
+                    "Shows which users and teams have a security role."));
 
             UpdateStatus();
         }
@@ -755,6 +821,7 @@ namespace UserTeamRoleInspector
             lblDisabledBadge.Visible = isDisabled;
             lblDirectTile.Visible = false;
             lblTeamTile.Visible = false;
+            SetGiveable(null, Guid.Empty, null, new Guid[0]);
         }
 
         /// <summary>Instead of rows, in the cards and in the grid. The hierarchy is there without a selection too.</summary>
@@ -793,6 +860,8 @@ namespace UserTeamRoleInspector
 
             cardList.SetRows(CardRows.ForUser(result));
             ShowHierarchy(CardRows.HierarchyForUser(_businessUnits, result), result.HomeBusinessUnitId);
+            // Those through teams come with the team, so they are not given on.
+            SetGiveable("systemuser", result.UserId, result.UserName, direct.Select(a => a.RoleId));
         }
 
         private void PopulateTeamDetail(TeamDetailResult result)
@@ -807,6 +876,29 @@ namespace UserTeamRoleInspector
 
             cardList.SetRows(CardRows.ForTeam(result));
             ShowHierarchy(CardRows.HierarchyForTeam(_businessUnits, result), result.BusinessUnitId);
+            SetGiveable("team", result.TeamId, result.TeamName, result.Roles.Select(r => r.RoleId));
+        }
+
+        private void PopulateRoleDetail(RoleDetailResult result)
+        {
+            ShowHeader(result.RoleName, result.BusinessUnitName, false, "");
+            ShowCounts($"Direct users: {result.Users.Count}", $"Teams: {result.Teams.Count}");
+
+            // One row per way to have the role, so that nobody through two teams looks like an error.
+            dgvDirect.Rows.AddRange(result.Users.Select(u => UserCells(u, "Direct"))
+                .Concat(result.Teams.SelectMany(t => t.Members.Select(m => UserCells(m, "Through team: " + t.Name)))).ToArray());
+            foreach (var t in result.Teams)
+                dgvTeam.Rows.Add(t.Name, t.BusinessUnitName, t.TeamType, t.Members.Count);
+
+            cardList.SetRows(CardRows.ForRole(result));
+            ShowHierarchy(CardRows.HierarchyForRole(_businessUnits, result), result.BusinessUnitId);
+
+            DataGridViewRow UserCells(TeamMemberItem user, string assigned)
+            {
+                var row = new DataGridViewRow();
+                row.CreateCells(dgvDirect, user.IsDisabled ? $"{user.Name}  (disabled)" : user.Name, user.BusinessUnitName, assigned);
+                return row;
+            }
         }
 
         /// <summary>Scrolled to the record's own business unit. The tree ends the rows, a note can come before it.</summary>
@@ -846,8 +938,7 @@ namespace UserTeamRoleInspector
         /// </summary>
         private void UpdateStatus()
         {
-            var isUsers = _mode == PickerMode.Users;
-            var total = isUsers ? _allUsers.Count : _allTeams.Count;
+            var total = ByMode(_allUsers.Count, _allTeams.Count, _allRoles.Count);
             var empty = lbUsers.Items.Count > 0 || _session.Job == SessionJob.Load ? "" : WhyEmpty();
 
             tsbExport.Enabled = _session.Phase == SessionPhase.Ready;
@@ -855,7 +946,7 @@ namespace UserTeamRoleInspector
             lblEmpty.Visible = empty.Length > 0;
             lbUsers.AccessibleDescription = empty;
             lblStatus.Text = !_loaded.Contains(_mode) ? empty
-                : $"{(isUsers ? "Users" : "Teams")}: {lbUsers.Items.Count} shown ({total} total)" + (empty.Length > 0 ? "   |   " + empty : "");
+                : $"{lblUsers.Text}: {lbUsers.Items.Count} shown ({total} total)" + (empty.Length > 0 ? "   |   " + empty : "");
         }
 
         private string WhyEmpty()
@@ -866,12 +957,16 @@ namespace UserTeamRoleInspector
             if (isUsers && chkHideDisabled.Checked && !string.IsNullOrWhiteSpace(txtUserFilter.Text) &&
                 _allUsers.Any(u => Match(txtUserFilter.Text.Trim(), u.Name, u.BusinessUnitName)))
                 return "Only disabled users match the search, and disabled users are hidden.";
+            if (_mode == PickerMode.Roles && chkHideUnused.Checked && _allRoles.Any(r => Match(Filter, r.Name, r.BusinessUnitName)))
+                return $"Only roles that nobody has {(string.IsNullOrEmpty(Filter) ? "are here" : "match the search")}, and those are hidden.";
             if (!string.IsNullOrWhiteSpace(txtUserFilter.Text))
-                return $"No {(isUsers ? "user" : "team")} matches the search.";
+                return $"No {Noun} matches the search.";
             if (isUsers && _allUsers.Count > 0)
                 return "All users are disabled, and disabled users are hidden.";
-            return isUsers ? "No users found." : "No teams found. Some kinds of teams are ignored, see the checkboxes above.";
+            return ByMode("No users found.", "No teams found. Some kinds of teams are ignored, see the checkboxes above.", "No roles found.");
         }
+
+        private string Noun => ByMode("user", "team", "role");
 
         private int SelectedListViewIndex => lbUsers.SelectedIndices.Count > 0 ? lbUsers.SelectedIndices[0] : -1;
 
@@ -883,6 +978,11 @@ namespace UserTeamRoleInspector
         private TeamItem GetSelectedTeam() =>
             _mode == PickerMode.Teams && SelectedListViewIndex >= 0 && SelectedListViewIndex < _filteredTeams.Count
                 ? _filteredTeams[SelectedListViewIndex]
+                : null;
+
+        private RoleItem GetSelectedRole() =>
+            _mode == PickerMode.Roles && SelectedListViewIndex >= 0 && SelectedListViewIndex < _filteredRoles.Count
+                ? _filteredRoles[SelectedListViewIndex]
                 : null;
     }
 }

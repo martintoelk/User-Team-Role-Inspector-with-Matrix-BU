@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace UserTeamRoleInspector.Core
 {
@@ -95,12 +96,54 @@ namespace UserTeamRoleInspector.Core
         public string RoleBusinessUnitName { get; set; }
     }
 
-    /// <summary>A user who belongs to a team (<c>teammembership</c>).</summary>
+    /// <summary>A user who belongs to a team (<c>teammembership</c>), or has a role directly (<c>systemuserroles</c>).</summary>
     public class TeamMemberItem
     {
         public Guid UserId { get; set; }
         public string Name { get; set; }
+        public Guid BusinessUnitId { get; set; }
+        public string BusinessUnitName { get; set; }
         public bool IsDisabled { get; set; }
+    }
+
+    /// <summary>One row in the role picker. Every business unit's copy of a role is a role of its own.</summary>
+    public class RoleItem
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; }
+        public Guid BusinessUnitId { get; set; }
+        public string BusinessUnitName { get; set; }
+
+        /// <summary>Users who have it directly.</summary>
+        public int UserCount { get; set; }
+        public int TeamCount { get; set; }
+    }
+
+    /// <summary>A team that has the selected role, and so gives it to its members.</summary>
+    public class RoleTeamItem
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; }
+        public Guid BusinessUnitId { get; set; }
+        public string BusinessUnitName { get; set; }
+        public string TeamType { get; set; }
+        public List<TeamMemberItem> Members { get; set; } = new List<TeamMemberItem>();
+    }
+
+    /// <summary>Everything the inspector shows for one selected role: who has it, directly and through which teams.</summary>
+    public class RoleDetailResult
+    {
+        public Guid RoleId { get; set; }
+        public string RoleName { get; set; }
+        public Guid BusinessUnitId { get; set; }
+        public string BusinessUnitName { get; set; }
+
+        public List<TeamMemberItem> Users { get; set; } = new List<TeamMemberItem>();
+        public List<RoleTeamItem> Teams { get; set; } = new List<RoleTeamItem>();
+
+        /// <summary>Everybody who has the role, once, however many ways they have it.</summary>
+        public List<TeamMemberItem> AllUsers() =>
+            Users.Concat(Teams.SelectMany(t => t.Members)).GroupBy(u => u.UserId).Select(g => g.First()).ToList();
     }
 
     /// <summary>A business unit and where it stands in the tree.</summary>
