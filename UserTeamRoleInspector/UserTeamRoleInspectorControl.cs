@@ -443,7 +443,7 @@ namespace UserTeamRoleInspector
                         _loadNext = false;
                         LoadList();
                     }
-                    else if (_desk.GoesOnAfter(mode, isUsable, isSwitched, isCancelled)) GoToWanted();
+                    else if (_desk.GoesOnAfter(job == SessionJob.Load ? mode : (Mode?)null, isUsable, isSwitched, isCancelled)) GoToWanted();
                 }
             });
         }

@@ -110,7 +110,7 @@ namespace UserTeamRoleInspector.Core.Tests
 
         /* ---- every order of events ---- */
 
-        private enum Event { OpenUsers, OpenTeams, WantBob, WantAgents, WantNobody, Load, LoadEnds, LoadFails, LoadCancelled, Read, ReadEnds, ReadFails, Export, Switch }
+        private enum Event { OpenUsers, OpenTeams, WantBob, WantAgents, WantNobody, Load, LoadEnds, LoadFails, LoadCancelled, Read, ReadEnds, ReadFails, Export, ExportStops, Switch }
 
         /// <summary>The desk together with the session that says what may run, as the control uses them.</summary>
         private sealed class Tool
@@ -142,7 +142,7 @@ namespace UserTeamRoleInspector.Core.Tests
 
             private void GoOn()
             {
-                if (Session.Job == SessionJob.Load) return;
+                if (Session.Job == SessionJob.Load || Session.Job == SessionJob.Read) return;
                 switch (Desk.Next(out var record))
                 {
                     case NextStep.Load: Load(); break;
@@ -154,7 +154,7 @@ namespace UserTeamRoleInspector.Core.Tests
             /// <summary>False if this can't happen now.</summary>
             public bool Do(Event e)
             {
-                var isLocked = Session.Job == SessionJob.Load;
+                var isLocked = Session.Job == SessionJob.Load || Session.Job == SessionJob.Read;
                 switch (e)
                 {
                     case Event.OpenUsers:
@@ -180,7 +180,7 @@ namespace UserTeamRoleInspector.Core.Tests
                     case Event.LoadEnds:
                     case Event.LoadFails:
                     case Event.LoadCancelled:
-                        if (!isLocked) return false;
+                        if (Session.Job != SessionJob.Load) return false;
                         var isSwitched = !Session.IsValid(_ticket);
                         var isUsable = Session.End(_ticket, e == Event.LoadEnds);
                         if (isUsable)
@@ -204,10 +204,15 @@ namespace UserTeamRoleInspector.Core.Tests
                         else Desk.ReadFails();
                         return true;
                     case Event.Export:
-                        if (isLocked || Session.Job != SessionJob.Detail) return false;
+                        if (!Desk.HasLists || !Session.TryStart(SessionJob.Read, out _ticket)) return false;
                         // An export drops a record that is still being read.
-                        Session.CancelDetail();
-                        Desk.Drop();
+                        if (Desk.IsReading) Desk.Drop();
+                        return true;
+                    case Event.ExportStops:
+                        if (Session.Job != SessionJob.Read) return false;
+                        var hasEnvironment = Session.IsValid(_ticket);
+                        Session.End(_ticket, succeeded: false);
+                        if (Desk.GoesOnAfter(null, false, !hasEnvironment, hasEnvironment)) GoOn();
                         return true;
                     default:
                         var wasLoaded = Desk.HasLists;
@@ -231,7 +236,7 @@ namespace UserTeamRoleInspector.Core.Tests
                 Assert.True(Desk.Wanted == null || Desk.Wanted.Mode == Desk.Mode, "its list is the one that is open");
                 Assert.Same(Asked, Desk.Wanted);
                 // Only a load that was not successful leaves a request waiting without anything running.
-                Assert.True(Desk.Wanted == null || Session.Job == SessionJob.Load || !Desk.HasList(Desk.Wanted.Mode), "a request waits for nothing");
+                Assert.True(Desk.Wanted == null || Session.Job == SessionJob.Load || Session.Job == SessionJob.Read || !Desk.HasList(Desk.Wanted.Mode), "a request waits for nothing");
             }
         }
 
