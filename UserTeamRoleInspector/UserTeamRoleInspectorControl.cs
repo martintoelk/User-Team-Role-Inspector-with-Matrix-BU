@@ -6,7 +6,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
+using McTools.Xrm.Connection;
 using UserTeamRoleInspector.Core;
 using XrmToolBox.Extensibility;
 using XrmToolBox.Extensibility.Interfaces;
@@ -30,6 +32,8 @@ namespace UserTeamRoleInspector
         private List<TeamItem> _allTeams = new List<TeamItem>();
         // In the order of the tree. Read again with every list.
         private List<BusinessUnitItem> _businessUnits = new List<BusinessUnitItem>();
+        // Why there are none. The roles are there without them.
+        private string _businessUnitsError;
 
         // Parallel to lbUsers.Items for the active mode: which item each visible row maps to.
         private List<UserItem> _filteredUsers = new List<UserItem>();
@@ -54,6 +58,8 @@ namespace UserTeamRoleInspector
             ShowEnvironment();
             ClearDetail();
             ConnectionUpdated += OnConnectionSwitched;
+            // The connection outlives this tool and would keep it in memory.
+            Disposed += (s, e) => { if (_watched != null) _watched.OnImpersonate -= OnImpersonate; };
         }
 
         /// <summary>
@@ -68,9 +74,38 @@ namespace UserTeamRoleInspector
                 return;
             }
 
-            _session.ConnectionSwitched();
+            if (_watched != null) _watched.OnImpersonate -= OnImpersonate;
+            _watched = ConnectionDetail;
+            if (_watched != null) _watched.OnImpersonate += OnImpersonate;
+
             if (_connected) _changedTo = EnvironmentName;
             _connected = true;
+            Reset();
+        }
+
+        private ConnectionDetail _watched;
+
+        /// <summary>
+        /// Everything on screen is what the previous user may read, and a read that is running would mix both.
+        /// The host only raises this event, and the connection stays the same object.
+        /// </summary>
+        private void OnImpersonate(object sender, EventArgs e)
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired)
+            {
+                Invoke(new MethodInvoker(() => OnImpersonate(sender, e)));
+                return;
+            }
+            _changedTo = EnvironmentName;
+            Reset();
+        }
+
+        private void Reset()
+        {
+            _session.ConnectionSwitched();
+            _stop.Cancel();
+            tsbExport.HideDropDown();
             ShowEnvironment();
             _loaded.Clear();
             _allUsers = new List<UserItem>();
@@ -81,8 +116,10 @@ namespace UserTeamRoleInspector
 
         private bool _connected;
 
+        /// <summary>Also says as whom, because that decides what can be read.</summary>
         private string EnvironmentName =>
-            string.IsNullOrEmpty(ConnectionDetail?.ConnectionName) ? "another environment" : ConnectionDetail.ConnectionName;
+            (string.IsNullOrEmpty(ConnectionDetail?.ConnectionName) ? "(no name)" : ConnectionDetail.ConnectionName)
+            + (string.IsNullOrEmpty(ConnectionDetail?.ImpersonatedUserName) ? "" : $" as {ConnectionDetail.ImpersonatedUserName}");
 
         /// <summary>
         /// XrmToolBox doesn't know which environments are production, but the text that users give a
@@ -90,10 +127,9 @@ namespace UserTeamRoleInspector
         /// </summary>
         private void ShowEnvironment()
         {
-            var name = ConnectionDetail?.ConnectionName;
             var highlight = ConnectionDetail?.IsEnvironmentHighlightSet == true ? ConnectionDetail.EnvironmentHighlightingInfo?.Text : null;
             var text = !_connected ? "Not connected"
-                : "Environment: " + (string.IsNullOrEmpty(name) ? "(no name)" : name) + (string.IsNullOrEmpty(highlight) ? "" : $" ({highlight})");
+                : "Environment: " + EnvironmentName + (string.IsNullOrEmpty(highlight) ? "" : $" ({highlight})");
 
             lblEnvironment.Text = text.Length > MaxEnvironmentLength ? text.Substring(0, MaxEnvironmentLength - 1) + "…" : text;
             lblEnvironment.ToolTipText = text + "\r\n" + ConnectionDetail?.WebApplicationUrl;
@@ -354,9 +390,9 @@ namespace UserTeamRoleInspector
         {
             if (_mode == PickerMode.Users)
             {
-                Run(SessionJob.Load, "users", service => (service.RetrieveUsers(), service.RetrieveBusinessUnits()), read =>
+                Run(SessionJob.Load, "users", service => (service.RetrieveUsers(), ReadBusinessUnits(service)), read =>
                 {
-                    (_allUsers, _businessUnits) = read;
+                    (_allUsers, (_businessUnits, _businessUnitsError)) = read;
                     _loaded.Add(PickerMode.Users);
                     _changedTo = null;
                     PopulateList();
@@ -366,13 +402,26 @@ namespace UserTeamRoleInspector
             {
                 var ignoreAgentTeams = chkIgnoreAgentTeams.Checked;
                 var ignoreAccessTeams = chkIgnoreAccessTeams.Checked;
-                Run(SessionJob.Load, "teams", service => (service.RetrieveTeams(ignoreAgentTeams, ignoreAccessTeams), service.RetrieveBusinessUnits()), read =>
+                Run(SessionJob.Load, "teams", service => (service.RetrieveTeams(ignoreAgentTeams, ignoreAccessTeams), ReadBusinessUnits(service)), read =>
                 {
-                    (_allTeams, _businessUnits) = read;
+                    (_allTeams, (_businessUnits, _businessUnitsError)) = read;
                     _loaded.Add(PickerMode.Teams);
                     _changedTo = null;
                     PopulateList();
                 });
+            }
+        }
+
+        // The lists don't need the business units, so they must not fail with them.
+        private static (List<BusinessUnitItem>, string) ReadBusinessUnits(TeamRoleInspectionService service)
+        {
+            try
+            {
+                return (service.RetrieveBusinessUnits(), null);
+            }
+            catch (Exception e) when (!(e is OperationCanceledException))
+            {
+                return (new List<BusinessUnitItem>(), "The business units could not be read: " + e.Message);
             }
         }
 
@@ -434,32 +483,38 @@ namespace UserTeamRoleInspector
 
         private void Save(string content, Encoding encoding, string fileName, string done)
         {
-            var path = AskWhereToSave(fileName);
+            var path = AskWhereToSave(this, fileName);
             while (path != null)
             {
                 try
                 {
                     File.WriteAllText(path, content, encoding);
-                    MessageBox.Show(this, $"{done}\r\n\r\n{path}", "Export saved", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    if (!IsDisposed) MessageBox.Show(this, $"{done}\r\n\r\n{path}", "Export saved", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
+                    if (IsDisposed) return;
                     // Usually the last export, still open in Excel.
                     if (MessageBox.Show(this, $"The file could not be saved.\r\n\r\n{e.Message}", "Export failed",
                             MessageBoxButtons.RetryCancel, MessageBoxIcon.Error) != DialogResult.Retry) return;
-                    path = AskWhereToSave(Path.GetFileName(path));
+                    path = AskWhereToSave(this, Path.GetFileName(path));
                 }
             }
         }
 
         /// <summary>The chosen path, or null if the user cancels. A field, because a test rig can't answer a file dialog.</summary>
-        private Func<string, string> AskWhereToSave = fileName =>
+        private Func<IWin32Window, string, string> AskWhereToSave = (owner, fileName) =>
         {
             var extension = Path.GetExtension(fileName).TrimStart('.');
-            using (var dialog = new SaveFileDialog { FileName = fileName, Filter = $"{extension} file (*.{extension})|*.{extension}", DefaultExt = extension })
-                return dialog.ShowDialog() == DialogResult.OK ? dialog.FileName : null;
+            using (var dialog = new SaveFileDialog { FileName = fileName, Filter = $"{FileType(extension)} (*.{extension})|*.{extension}", DefaultExt = extension })
+                return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.FileName : null;
         };
+
+        private static string FileType(string extension) =>
+            extension == "drawio" ? "draw.io diagram" : extension == "mmd" ? "Mermaid text" : "CSV file";
+
+        private CancellationTokenSource _stop = new CancellationTokenSource();
 
         /// <summary>
         /// Every read goes through here. <paramref name="show"/> only runs if the connection is still
@@ -477,7 +532,9 @@ namespace UserTeamRoleInspector
             }
 
             // Taken here and not in Work: by the time the worker runs, Service may be another one.
-            var service = new TeamRoleInspectionService(Service);
+            // A switch makes the read worthless, and it would keep the tool locked until its last page.
+            _stop = new CancellationTokenSource();
+            var service = new TeamRoleInspectionService(Service, _stop.Token);
 
             // The others lock the screen, and drop a detail that is still being read.
             var locks = job != SessionJob.Detail;
@@ -501,7 +558,16 @@ namespace UserTeamRoleInspector
 
                     if (usable)
                     {
-                        show((T)args.Result);
+                        try
+                        {
+                            show((T)args.Result);
+                        }
+                        catch (Exception e)
+                        {
+                            // What follows has to run in any case: another load or a handoff may be waiting.
+                            MessageBox.Show(this, $"The {what} could not be {(job == SessionJob.Read ? "saved" : "shown")}.\r\n\r\n{e.Message}", "Error",
+                                MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        }
                     }
                     else if (!switched)
                     {
@@ -518,7 +584,7 @@ namespace UserTeamRoleInspector
                     }
                     else if (job == SessionJob.Read)
                     {
-                        MessageBox.Show(this, "The connection was switched while the export was being read, so nothing was saved.", "Export stopped",
+                        MessageBox.Show(this, "The connection or the user was switched while the export was being read, so nothing was saved.", "Export stopped",
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
 
@@ -694,7 +760,9 @@ namespace UserTeamRoleInspector
         /// <summary>Instead of rows, in the cards and in the grid. The hierarchy is there without a selection too.</summary>
         private void ShowNote(string note)
         {
-            hierarchyList.SetRows(new[] { CardRow.Note(note) }.Concat(_loaded.Contains(_mode) ? CardRows.Hierarchy(_businessUnits) : new List<CardRow>()));
+            hierarchyList.SetRows(new[] { CardRow.Note(note) }.Concat(!_loaded.Contains(_mode) ? new List<CardRow>()
+                : _businessUnitsError != null ? new List<CardRow> { CardRow.Note(_businessUnitsError) }
+                : CardRows.Hierarchy(_businessUnits)));
             cardList.SetRows(new[] { CardRow.Note(note) });
             lblGridNote.Text = note;
             lblGridNote.Visible = note.Length > 0;
@@ -744,6 +812,11 @@ namespace UserTeamRoleInspector
         /// <summary>Scrolled to the record's own business unit. The tree ends the rows, a note can come before it.</summary>
         private void ShowHierarchy(List<CardRow> rows, Guid homeId)
         {
+            if (_businessUnitsError != null)
+            {
+                hierarchyList.SetRows(new[] { CardRow.Note(_businessUnitsError) });
+                return;
+            }
             var home = _businessUnits.FindIndex(u => u.Id == homeId);
             hierarchyList.SetRows(rows, home < 0 ? -1 : rows.Count - _businessUnits.Count + home);
         }

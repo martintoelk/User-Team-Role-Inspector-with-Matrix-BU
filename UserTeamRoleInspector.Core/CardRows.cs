@@ -144,48 +144,66 @@ namespace UserTeamRoleInspector.Core
             return rows;
         }
 
-        /// <summary>The business units as a tree, marked with where the user sits and where their roles apply.</summary>
-        public static List<CardRow> HierarchyForUser(IList<BusinessUnitItem> units, UserRoleInspectionResult result)
-        {
-            return Hierarchy(units, "User's business unit", result.HomeBusinessUnitId, result.HomeBusinessUnitName,
-                result.Assignments.GroupBy(a => a.RoleBusinessUnitId).ToDictionary(g => g.Key, g => (g.First().RoleBusinessUnitName, Pills(
-                    ("Direct roles", g.Count(a => a.Source == AssignmentSource.Direct), CardPillStyle.Home),
-                    ("Through teams", g.Count(a => a.Source == AssignmentSource.Team), CardPillStyle.Derived)))));
-        }
+        /// <summary>The business units as a tree, marked with the user's own one and the roles that belong to each.</summary>
+        public static List<CardRow> HierarchyForUser(IList<BusinessUnitItem> units, UserRoleInspectionResult result) =>
+            Hierarchy(units, "User's business unit", result.HomeBusinessUnitId, result.HomeBusinessUnitName,
+                result.Assignments.OrderBy(a => a.Source).Select(a => (a.RoleBusinessUnitId, a.RoleBusinessUnitName, a.Source == AssignmentSource.Direct
+                    ? new CardPill(a.RoleName + " (direct)", CardPillStyle.Neutral)
+                    : new CardPill(a.RoleName + " (through team)", CardPillStyle.Derived))));
 
-        /// <summary>The business units as a tree, marked with where the team sits and where its roles apply.</summary>
+        /// <summary>The business units as a tree, marked with the team's own one and the roles that belong to each.</summary>
         public static List<CardRow> HierarchyForTeam(IList<BusinessUnitItem> units, TeamDetailResult result) =>
             Hierarchy(units, "Team's business unit", result.BusinessUnitId, result.BusinessUnitName,
-                result.Roles.GroupBy(r => r.RoleBusinessUnitId).ToDictionary(g => g.Key, g => (g.First().RoleBusinessUnitName,
-                    Pills(("Team roles", g.Count(), CardPillStyle.Home)))));
+                result.Roles.Select(r => (r.RoleBusinessUnitId, r.RoleBusinessUnitName, new CardPill(r.RoleName, CardPillStyle.Neutral))));
 
-        /// <summary>The business units as a tree. Without marks if nothing is selected.</summary>
+        /// <summary>The business units as a tree, for when nothing is selected.</summary>
         public static List<CardRow> Hierarchy(IList<BusinessUnitItem> units) =>
-            Hierarchy(units, null, Guid.Empty, null, new Dictionary<Guid, (string, List<CardPill>)>());
+            units.Select((unit, i) => TreeRow(unit, i, new CardPill[0])).ToList();
 
-        private static List<CardPill> Pills(params (string Label, int Count, CardPillStyle Style)[] counts) =>
-            counts.Where(c => c.Count > 0).Select(c => new CardPill($"{c.Label}: {c.Count}", c.Style)).ToList();
+        /// <summary>How many business units the summary names before it only counts the others.</summary>
+        private const int MaxNamed = 5;
 
-        private static List<CardRow> Hierarchy(IList<BusinessUnitItem> units, string homeText, Guid homeId, string homeName, Dictionary<Guid, (string Name, List<CardPill> Pills)> roles)
+        /// <summary>
+        /// Notes first, then one row per business unit. In a large tree the roles can be far away from each
+        /// other, so the first note says where to look.
+        /// </summary>
+        private static List<CardRow> Hierarchy(IList<BusinessUnitItem> units, string homeText, Guid homeId, string homeName, IEnumerable<(Guid UnitId, string UnitName, CardPill Pill)> held)
         {
-            var rows = new List<CardRow>();
-            // What the tree can't show has to be said, or it would look as if there were no such roles.
+            var roles = held.ToLookup(h => h.UnitId);
             var known = new HashSet<Guid>(units.Select(u => u.Id));
-            var missing = roles.Where(r => !known.Contains(r.Key)).Select(r => r.Value.Name)
-                .Concat(homeText != null && !known.Contains(homeId) ? new[] { homeName } : new string[0])
-                .Distinct().OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+            var used = units.Where(u => roles.Contains(u.Id)).Select(u => u.Name).ToList();
+            var rows = new List<CardRow>
+            {
+                CardRow.Note($"Roles belong to {used.Count} of {units.Count} business units"
+                    + (used.Count == 0 ? "" : ": " + string.Join(", ", used.Take(MaxNamed)) + (used.Count > MaxNamed ? $" and {used.Count - MaxNamed} more" : ""))
+                    + ". Depending on its access levels, a role can also reach others.")
+            };
+
+            // What the tree can't show has to be said, or it would look as if there were no such roles.
+            var missing = roles.Where(r => !known.Contains(r.Key)).Select(r => r.First().UnitName)
+                .Concat(known.Contains(homeId) ? new string[0] : new[] { homeName })
+                .Distinct().OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToList();
             if (missing.Count > 0) rows.Add(CardRow.Note("Not in this tree, because you may not read them or they are new: " + string.Join(", ", missing)));
 
-            for (var i = 0; i < units.Count; i++)
-            {
-                var unit = units[i];
-                var pills = new List<CardPill>();
-                if (unit.IsDisabled) pills.Add(new CardPill("disabled", CardPillStyle.Alert));
-                if (homeText != null && unit.Id == homeId) pills.Add(new CardPill(homeText, CardPillStyle.Home));
-                if (roles.TryGetValue(unit.Id, out var here)) pills.AddRange(here.Pills);
-                rows.Add(CardRow.Entry(unit.Name, pills, CardRow.Join(unit.Name, "level " + unit.Level, string.Join(", ", pills.Select(p => p.Text))), i % 2 == 1, unit.Level - 1));
-            }
+            rows.AddRange(units.Select((unit, i) => TreeRow(unit, i,
+                (unit.Id == homeId ? new[] { new CardPill(homeText, CardPillStyle.Home) } : new CardPill[0])
+                    // The same role through two teams is one pill.
+                    .Concat(roles[unit.Id].Select(h => h.Pill).Distinct()))));
             return rows;
+        }
+
+        /// <summary>From this level on the row says it, because the indent can have reached its limit.</summary>
+        private const int DeepLevel = 8;
+
+        private static CardRow TreeRow(BusinessUnitItem unit, int index, IEnumerable<CardPill> marks)
+        {
+            var pills = new List<CardPill>();
+            if (unit.Level >= DeepLevel) pills.Add(new CardPill("level " + unit.Level, CardPillStyle.Neutral));
+            if (unit.Level == 1 && unit.ParentId != null) pills.Add(new CardPill("parent not readable", CardPillStyle.Alert));
+            if (unit.IsDisabled) pills.Add(new CardPill("disabled", CardPillStyle.Alert));
+            pills.AddRange(marks);
+            var spoken = CardRow.Join(unit.Name, unit.Level < DeepLevel ? "level " + unit.Level : null, string.Join(", ", pills.Select(p => p.Text)));
+            return CardRow.Entry(unit.Name, pills, spoken, index % 2 == 1, unit.Level - 1);
         }
 
         // The pill of the record's own business unit says so in words as well as in blue.

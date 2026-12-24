@@ -75,6 +75,9 @@ namespace UserTeamRoleInspector
         private const TextFormatFlags TextFlags =
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
 
+        private const TextFormatFlags WrapFlags =
+            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
+
         private readonly Font _bandFont = new Font("Segoe UI Semibold", 8.25f, FontStyle.Bold);
         private readonly Font _metaFont = new Font("Segoe UI", 8.25f);
         private readonly Font _pillFont = new Font("Segoe UI", 8.25f);
@@ -96,6 +99,8 @@ namespace UserTeamRoleInspector
         private int _hoverIndex = -1;
         /// <summary>A row to scroll to as soon as the rows are measured, which needs a handle.</summary>
         private int _show = -1;
+        /// <summary>The same row, for when the keyboard comes in.</summary>
+        private int _first = -1;
         private bool _highContrast = SystemInformation.HighContrast;
         private int _selectedIndex = -1;
 
@@ -121,7 +126,7 @@ namespace UserTeamRoleInspector
             _hoverIndex = -1;
             _selectedIndex = -1;
             _offset = 0;
-            _show = show;
+            _show = _first = show;
             _measuredAt = -1;
             Relayout();
             AccessibilityNotifyClients(AccessibleEvents.Reorder, -1);
@@ -212,8 +217,9 @@ namespace UserTeamRoleInspector
                         top += SectionHeight;
                         break;
                     case CardRowKind.Note:
-                        _layout.Add(RowLayout.Fixed(top, NoteHeight));
-                        top += NoteHeight;
+                        var noteHeight = Math.Max(NoteHeight, WrappedHeight(g, row.Title, _metaFont, width - PadLeft - PadRight) + 18);
+                        _layout.Add(RowLayout.Fixed(top, noteHeight));
+                        top += noteHeight;
                         break;
                     default:
                         var entry = LayoutEntry(row, width, g);
@@ -224,6 +230,9 @@ namespace UserTeamRoleInspector
             }
             return top;
         }
+
+        private static int WrappedHeight(Graphics g, string text, Font font, int width) =>
+            width <= 0 ? 0 : TextRenderer.MeasureText(g, text, font, new Size(width, int.MaxValue), WrapFlags).Height;
 
         private void UpdateScrollBar()
         {
@@ -283,8 +292,8 @@ namespace UserTeamRoleInspector
                         break;
                     case CardRowKind.Note:
                         TextRenderer.DrawText(g, row.Title, _metaFont,
-                            new Rectangle(bounds.X + PadLeft, bounds.Y, bounds.Width - PadLeft - PadRight, bounds.Height),
-                            _highContrast ? ForeColor : DimInk, TextFlags | TextFormatFlags.EndEllipsis);
+                            new Rectangle(bounds.X + PadLeft, bounds.Y + 9, bounds.Width - PadLeft - PadRight, bounds.Height - 9),
+                            _highContrast ? ForeColor : DimInk, WrapFlags);
                         break;
                     default:
                         DrawEntry(g, row, bounds, layout.Entry, i);
@@ -382,8 +391,10 @@ namespace UserTeamRoleInspector
 
             var nameRect = layout.NameRect;
             nameRect.Offset(bounds.X, bounds.Y);
-            TextRenderer.DrawText(g, row.Title, Font, nameRect, ink,
-                TextFlags | TextFormatFlags.EndEllipsis);
+            if (nameRect.Height > EntryHeight)
+                TextRenderer.DrawText(g, row.Title, Font, new Rectangle(nameRect.X, nameRect.Y + 4, nameRect.Width, nameRect.Height - 4), ink, WrapFlags);
+            else
+                TextRenderer.DrawText(g, row.Title, Font, nameRect, ink, TextFlags | TextFormatFlags.EndEllipsis);
 
             for (var i = 0; i < layout.PillRects.Count; i++)
             {
@@ -435,12 +446,16 @@ namespace UserTeamRoleInspector
             var available = width - left - PadRight;
             var pills = row.Pills;
 
+            // A name that is too long for one line gets more of them. Cut off, it could not be read anywhere.
+            var nameWidth = TextRenderer.MeasureText(g, row.Title, Font, Size.Empty, TextFlags).Width;
+            var nameHeight = nameWidth <= available ? EntryHeight : Math.Max(EntryHeight, WrappedHeight(g, row.Title, Font, available) + 8);
+
             if (pills.Count == 0 || available <= 0)
             {
                 return new EntryLayout(
-                    new Rectangle(left, 0, Math.Max(0, available), EntryHeight),
+                    new Rectangle(left, 0, Math.Max(0, available), nameHeight),
                     new List<Rectangle>(),
-                    EntryHeight);
+                    nameHeight);
             }
 
             var widths = new int[pills.Count];
@@ -451,7 +466,6 @@ namespace UserTeamRoleInspector
                 pillsWidth += widths[i] + (i > 0 ? PillGap : 0);
             }
 
-            var nameWidth = TextRenderer.MeasureText(g, row.Title, Font, Size.Empty, TextFlags).Width;
             var rects = new List<Rectangle>(pills.Count);
 
             // Everything on one line: name left, pills flush right.
@@ -475,7 +489,7 @@ namespace UserTeamRoleInspector
             // A pill wider than the line still gets its own line rather than none at all.
             var lineRoom = Math.Max(widths[0], width - PadRight - lineLeft);
             var lineX = lineLeft;
-            var lineY = EntryHeight - 3;
+            var lineY = nameHeight - 3;
 
             for (var i = 0; i < pills.Count; i++)
             {
@@ -489,7 +503,7 @@ namespace UserTeamRoleInspector
             }
 
             return new EntryLayout(
-                new Rectangle(left, 0, Math.Max(0, available), EntryHeight - 3),
+                new Rectangle(left, 0, Math.Max(0, available), nameHeight == EntryHeight ? EntryHeight - 3 : nameHeight),
                 rects,
                 lineY + PillHeight + 6);
         }
@@ -572,7 +586,7 @@ namespace UserTeamRoleInspector
         {
             base.OnGotFocus(e);
             // Coming in with Tab has to show where the focus is.
-            if (_selectedIndex < 0 && !_focusedByMouse) GoTo(RowNavigation.Step(_layout.Count, -1, 0));
+            if (_selectedIndex < 0 && !_focusedByMouse) GoTo(Math.Max(0, _first));
             else NotifyCurrentRow();
             Invalidate();
         }

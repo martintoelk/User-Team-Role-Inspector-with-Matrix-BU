@@ -29,15 +29,32 @@ namespace UserTeamRoleInspector.Core.Tests
         [Fact]
         public void Hierarchy_MarksWhereTheUserSits_AndWhereTheirRolesApply()
         {
-            Assignment Held(AssignmentSource source, Guid unit) => new Assignment { Source = source, RoleBusinessUnitId = unit, RoleBusinessUnitName = "x" };
+            Assignment Held(AssignmentSource source, Guid unit, string role) => new Assignment { Source = source, RoleBusinessUnitId = unit, RoleName = role };
             var rows = CardRows.HierarchyForUser(Units, new UserRoleInspectionResult
             {
                 HomeBusinessUnitId = Europe,
-                Assignments = { Held(AssignmentSource.Direct, Root), Held(AssignmentSource.Team, Root), Held(AssignmentSource.Team, Root), Held(AssignmentSource.Direct, Europe) }
+                // "Sales" through two teams is one pill.
+                Assignments = { Held(AssignmentSource.Team, Root, "Sales"), Held(AssignmentSource.Direct, Root, "Sales"), Held(AssignmentSource.Team, Root, "Sales"), Held(AssignmentSource.Direct, Europe, "Basic") }
             });
 
-            Assert.Equal(new[] { "0 Contoso [Direct roles: 1; Through teams: 2]", "1 Europe [disabled; User's business unit; Direct roles: 1]" }, Tree(rows));
-            Assert.Equal("Europe, level 2, disabled, User's business unit, Direct roles: 1", rows[1].Spoken);
+            Assert.Equal(new[]
+            {
+                "0 Roles belong to 2 of 2 business units: Contoso, Europe. Depending on its access levels, a role can also reach others. []",
+                "0 Contoso [Sales (direct); Sales (through team)]",
+                "1 Europe [disabled; User's business unit; Basic (direct)]"
+            }, Tree(rows));
+            Assert.Equal("Europe, level 2, disabled, User's business unit, Basic (direct)", rows[2].Spoken);
+        }
+
+        [Fact]
+        public void Hierarchy_NamesOnlyTheFirstBusinessUnits_AndSaysWhatIsSpecial()
+        {
+            var units = Enumerable.Range(1, 9).Select(i => new BusinessUnitItem { Id = Guid.NewGuid(), Name = "U" + i, Level = i, ParentId = Hidden }).ToArray();
+            var rows = CardRows.HierarchyForTeam(units, new TeamDetailResult { BusinessUnitId = units[0].Id, Roles = units.Take(7).Select(u => new TeamRoleItem { RoleBusinessUnitId = u.Id, RoleName = "R" }).ToList() });
+
+            Assert.StartsWith("Roles belong to 7 of 9 business units: U1, U2, U3, U4, U5 and 2 more.", rows[0].Title);
+            Assert.Equal("0 U1 [parent not readable; Team's business unit; R]", Tree(rows)[1]);
+            Assert.Equal("7 U8 [level 8]", Tree(rows)[8]);
         }
 
         [Fact]
@@ -47,10 +64,10 @@ namespace UserTeamRoleInspector.Core.Tests
             {
                 BusinessUnitId = Hidden,
                 BusinessUnitName = "Secret",
-                Roles = { new TeamRoleItem { RoleBusinessUnitId = Hidden, RoleBusinessUnitName = "Secret" }, new TeamRoleItem { RoleBusinessUnitId = Root, RoleBusinessUnitName = "Contoso" } }
+                Roles = { new TeamRoleItem { RoleBusinessUnitId = Hidden, RoleBusinessUnitName = "Secret" }, new TeamRoleItem { RoleBusinessUnitId = Root, RoleBusinessUnitName = "Contoso", RoleName = "Basic" } }
             });
 
-            Assert.Equal(new[] { "0 Not in this tree, because you may not read them or they are new: Secret []", "0 Contoso [Team roles: 1]", "1 Europe [disabled]" }, Tree(rows));
+            Assert.Equal(new[] { "0 Not in this tree, because you may not read them or they are new: Secret []", "0 Contoso [Basic]", "1 Europe [disabled]" }, Tree(rows).Skip(1));
         }
 
         [Fact]

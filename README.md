@@ -69,15 +69,16 @@ plugin.
   or a `.mmd` file with Mermaid text. Many Mermaid viewers refuse more than 500 lines between boxes; the tool then
   says so, and draw.io is the better choice.
 - If Excel shows everything in one column, use **Data > From Text/CSV**.
+- Names that Excel would run as a formula get an apostrophe in front.
 - The files hold names and sign-in names of people. Store and share them accordingly.
 
 ### In both modes
 
 - **Hierarchy**, next to **Grid** and **Cards**, shows the business units as a tree. For the selected user or team it
-  marks their own business unit, and how many of their roles (direct, through teams) belong to each business unit.
-
+  marks their own business unit and names their roles at the business unit each role belongs to. Depending on its
+  access levels, a role can also reach others.
 - The status bar always names the **environment** you are connected to. After switching to another
-  connection the lists are emptied and say so; nothing is loaded until you ask for it.
+  connection, or impersonating another user, the lists are emptied and say so; nothing is loaded until you ask for it.
 - An empty list says why it is empty.
 - **Keyboard:** F5 loads, Tab reaches everything including the toolbar, and the arrow keys, Page
   Up/Down, Home and End move through the cards row by row. Every card row is available to screen

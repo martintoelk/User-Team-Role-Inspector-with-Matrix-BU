@@ -13,7 +13,13 @@ namespace UserTeamRoleInspector.Core
     /// </summary>
     public sealed class BusinessUnitDiagram
     {
-        private const int Width = 220, Height = 60, ColumnGap = 60, RowGap = 20;
+        private const int Width = 220, Height = 80, ColumnGap = 60, RowGap = 20;
+
+        /// <summary>A longer name would push the details out of its box.</summary>
+        private const int MaxNameLength = 80;
+
+        /// <summary>Control characters, and what XML does not allow.</summary>
+        private static readonly Regex Unprintable = new Regex(@"[\u0000-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]");
 
         private sealed class Box
         {
@@ -38,11 +44,12 @@ namespace UserTeamRoleInspector.Core
                 while (open.Count >= level) open.Pop();
                 var parent = open.Count > 0 ? open.Peek() : null;
                 var isDisabled = row[4] == "Yes";
+                var name = row[2] ?? "";
                 var box = new Box
                 {
-                    Name = Regex.Replace(row[2] ?? "", @"[\u0000-\u001f]", " "),
+                    Name = Unprintable.Replace(name.Length > MaxNameLength ? name.Substring(0, MaxNameLength - 1) + "…" : name, " "),
                     Details = $"{Count(row[5], "enabled user")}, {Count(row[7], "team")}{(isDisabled ? ", disabled" : "")}"
-                        + (parent == null && !string.IsNullOrEmpty(row[3]) ? ", parent not readable" : ""),
+                        + (row[0].StartsWith(ExportTable.NotReadable) && parent == null ? ", parent not readable" : ""),
                     IsDisabled = isDisabled,
                     Parent = parent,
                     Level = level
@@ -70,7 +77,8 @@ namespace UserTeamRoleInspector.Core
             return text.Append("    classDef disabled stroke-dasharray: 4 4\n").ToString();
 
             // As numbers, because a name like "1. Sales" or "*North*" would be read as Markdown and "<b>" as HTML.
-            string Escape(string name) => Regex.Replace(name, @"[!-+\-.:-@\[-`{-~]", match => $"#{(int)match.Value[0]};");
+            // The invisible character at the start (8288) is for Mermaid 11, which looks for lists after that.
+            string Escape(string name) => "#8288;" + Regex.Replace(name, @"[!-+\-.:-@\[-`{-~]", match => $"#{(int)match.Value[0]};");
         }
 
         public string ToDrawio()

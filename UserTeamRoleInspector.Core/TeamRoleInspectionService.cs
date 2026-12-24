@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using UserTeamRoleInspector.Core.Entities;
@@ -17,9 +18,12 @@ namespace UserTeamRoleInspector.Core
     public class TeamRoleInspectionService
     {
         private readonly IOrganizationService _service;
+        private readonly CancellationToken _stop;
 
-        public TeamRoleInspectionService(IOrganizationService service)
+        /// <param name="stop">Ends a long read before its next page.</param>
+        public TeamRoleInspectionService(IOrganizationService service, CancellationToken stop = default)
         {
+            _stop = stop;
             _service = service ?? throw new ArgumentNullException(nameof(service));
         }
 
@@ -69,125 +73,29 @@ namespace UserTeamRoleInspector.Core
             return list;
         }
 
-        /// <summary>Direct role count per user, via one bulk <c>systemuserroles</c> query grouped
-        /// in memory - a single round trip regardless of user count.</summary>
-        private Dictionary<Guid, int> RetrieveDirectRoleCounts()
-        {
-            var query = new QueryExpression(SystemUserRoles.EntityLogicalName)
-            {
-                ColumnSet = new ColumnSet(SystemUserRoles.Fields.SystemUserId),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
-            };
+        /// <summary>Direct role count per user. One bulk query, regardless of the number of users.</summary>
+        private Dictionary<Guid, int> RetrieveDirectRoleCounts() =>
+            Count(ReadAll<SystemUserRoles>(SystemUserRoles.EntityLogicalName, SystemUserRoles.Fields.SystemUserRoleId, SystemUserRoles.Fields.SystemUserId), r => r.SystemUserId);
 
-            var counts = new Dictionary<Guid, int>();
-            EntityCollection ec;
-            do
-            {
-                ec = _service.RetrieveMultiple(query);
-                foreach (var r in ec.Entities.Select(e => e.ToEntity<SystemUserRoles>()))
-                {
-                    if (!r.SystemUserId.HasValue) continue;
-                    counts.TryGetValue(r.SystemUserId.Value, out var count);
-                    counts[r.SystemUserId.Value] = count + 1;
-                }
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = ec.PagingCookie;
-            }
-            while (ec.MoreRecords);
-
-            return counts;
-        }
-
-        /// <summary>Team-Derived role count per user: sum, across each user's teams
-        /// (<c>teammembership</c>), of that team's role count (<c>teamroles</c>) - matching
-        /// <see cref="GetTeamDerivedAssignments"/>'s row semantics (same role via two teams counts
-        /// twice). Two bulk queries total, independent of user or team count.</summary>
+        /// <summary>Team-Derived role count per user: the role counts of all their teams added up, so the same role
+        /// through two teams counts twice, as in <see cref="GetTeamDerivedAssignments"/>.</summary>
         private Dictionary<Guid, int> RetrieveTeamDerivedRoleCounts()
         {
             var teamRoleCounts = RetrieveTeamRoleCounts();
-
-            var userCounts = new Dictionary<Guid, int>();
-            var membershipQuery = new QueryExpression(TeamMembership.EntityLogicalName)
-            {
-                ColumnSet = new ColumnSet(TeamMembership.Fields.SystemUserId, TeamMembership.Fields.TeamId),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
-            };
-            EntityCollection ec;
-            do
-            {
-                ec = _service.RetrieveMultiple(membershipQuery);
-                foreach (var m in ec.Entities.Select(e => e.ToEntity<TeamMembership>()))
-                {
-                    if (!m.SystemUserId.HasValue || !m.TeamId.HasValue) continue;
-                    teamRoleCounts.TryGetValue(m.TeamId.Value, out var teamRoleCount);
-                    userCounts.TryGetValue(m.SystemUserId.Value, out var count);
-                    userCounts[m.SystemUserId.Value] = count + teamRoleCount;
-                }
-                membershipQuery.PageInfo.PageNumber++;
-                membershipQuery.PageInfo.PagingCookie = ec.PagingCookie;
-            }
-            while (ec.MoreRecords);
-
-            return userCounts;
+            return ReadAll<TeamMembership>(TeamMembership.EntityLogicalName, TeamMembership.Fields.TeamMembershipId, TeamMembership.Fields.SystemUserId, TeamMembership.Fields.TeamId)
+                .Where(m => m.SystemUserId.HasValue && m.TeamId.HasValue)
+                .GroupBy(m => m.SystemUserId.Value)
+                .ToDictionary(g => g.Key, g => g.Sum(m => teamRoleCounts.TryGetValue(m.TeamId.Value, out var count) ? count : 0));
         }
 
-        /// <summary>Role count per team, via one bulk <c>teamroles</c> query grouped in memory -
-        /// shared by the user picker's Team-Derived counts and the team picker's Roles count.</summary>
-        private Dictionary<Guid, int> RetrieveTeamRoleCounts()
-        {
-            var query = new QueryExpression(TeamRoles.EntityLogicalName)
-            {
-                ColumnSet = new ColumnSet(TeamRoles.Fields.TeamId),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
-            };
+        private Dictionary<Guid, int> RetrieveTeamRoleCounts() =>
+            Count(ReadAll<TeamRoles>(TeamRoles.EntityLogicalName, TeamRoles.Fields.TeamRoleId, TeamRoles.Fields.TeamId), r => r.TeamId);
 
-            var counts = new Dictionary<Guid, int>();
-            EntityCollection ec;
-            do
-            {
-                ec = _service.RetrieveMultiple(query);
-                foreach (var r in ec.Entities.Select(e => e.ToEntity<TeamRoles>()))
-                {
-                    if (!r.TeamId.HasValue) continue;
-                    counts.TryGetValue(r.TeamId.Value, out var count);
-                    counts[r.TeamId.Value] = count + 1;
-                }
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = ec.PagingCookie;
-            }
-            while (ec.MoreRecords);
+        private Dictionary<Guid, int> RetrieveTeamMemberCounts() =>
+            Count(ReadAll<TeamMembership>(TeamMembership.EntityLogicalName, TeamMembership.Fields.TeamMembershipId, TeamMembership.Fields.TeamId), m => m.TeamId);
 
-            return counts;
-        }
-
-        /// <summary>Member count per team, via one bulk <c>teammembership</c> query grouped in
-        /// memory - the team picker's Members count.</summary>
-        private Dictionary<Guid, int> RetrieveTeamMemberCounts()
-        {
-            var query = new QueryExpression(TeamMembership.EntityLogicalName)
-            {
-                ColumnSet = new ColumnSet(TeamMembership.Fields.TeamId),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
-            };
-
-            var counts = new Dictionary<Guid, int>();
-            EntityCollection ec;
-            do
-            {
-                ec = _service.RetrieveMultiple(query);
-                foreach (var m in ec.Entities.Select(e => e.ToEntity<TeamMembership>()))
-                {
-                    if (!m.TeamId.HasValue) continue;
-                    counts.TryGetValue(m.TeamId.Value, out var count);
-                    counts[m.TeamId.Value] = count + 1;
-                }
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = ec.PagingCookie;
-            }
-            while (ec.MoreRecords);
-
-            return counts;
-        }
+        private static Dictionary<Guid, int> Count<T>(IEnumerable<T> rows, Func<T, Guid?> owner) =>
+            rows.Where(r => owner(r).HasValue).GroupBy(r => owner(r).Value).ToDictionary(g => g.Key, g => g.Count());
 
         /// <summary>All teams for the picker, ordered by name, with their own Business Unit and
         /// Roles/Members counts (mirrors <see cref="RetrieveUsers"/>'s shape). Agent teams whose
@@ -544,7 +452,7 @@ namespace UserTeamRoleInspector.Core
 
             var export = new ExportTable("User", "User Name", "Business Unit", "Disabled",
                 "Role", "Role Business Unit", "Assigned", "Team", "Team Business Unit", "Team Type") { RecordCount = users.Count };
-            foreach (var user in users.OrderBy(u => u.FullName, StringComparer.OrdinalIgnoreCase).ThenBy(u => u.DomainName, StringComparer.OrdinalIgnoreCase))
+            foreach (var user in users.OrderBy(u => u.FullName, StringComparer.CurrentCultureIgnoreCase).ThenBy(u => u.DomainName, StringComparer.CurrentCultureIgnoreCase))
             {
                 var rows = direct[user.Id].Select(roleId => Held(roleId, "Direct", "", "", ""))
                     .Concat(memberships[user.Id].SelectMany(teamId => teamRoles[teamId].Select(roleId =>
@@ -554,9 +462,9 @@ namespace UserTeamRoleInspector.Core
                             team?.BusinessUnitId?.Name, team == null ? "" : GetTeamTypeLabel(team.TeamType));
                     })))
                     .OrderBy(r => r[2], StringComparer.Ordinal) // "Direct" first
-                    .ThenBy(r => r[3], StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(r => r[0], StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(r => r[1], StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(r => r[3], StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(r => r[0], StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(r => r[1], StringComparer.CurrentCultureIgnoreCase)
                     .ToList();
                 export.AssignmentCount += rows.Count;
                 if (rows.Count == 0) rows.Add(new[] { ExportTable.NoRoles, "", "", "", "", "" });
@@ -581,14 +489,14 @@ namespace UserTeamRoleInspector.Core
             var teamRoles = ReadTeamRoles();
 
             var export = new ExportTable("Team", "Business Unit", "Team Type", "Role", "Role Business Unit") { RecordCount = teams.Count };
-            foreach (var team in teams.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.BusinessUnitId?.Name, StringComparer.OrdinalIgnoreCase))
+            foreach (var team in teams.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.BusinessUnitId?.Name, StringComparer.CurrentCultureIgnoreCase))
             {
                 var rows = teamRoles[team.Id]
                     .Select(roleId => roles.TryGetValue(roleId, out var role)
                         ? new[] { role.Name, role.BusinessUnitId?.Name }
                         : new[] { ExportTable.NotReadable, "" })
-                    .OrderBy(r => r[0], StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(r => r[1], StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(r => r[0], StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(r => r[1], StringComparer.CurrentCultureIgnoreCase)
                     .ToList();
                 export.AssignmentCount += rows.Count;
                 if (rows.Count == 0) rows.Add(new[] { ExportTable.NoRoles, "" });
@@ -643,7 +551,7 @@ namespace UserTeamRoleInspector.Core
 
             void Add(Guid parentId, int level)
             {
-                foreach (var unit in children[parentId].OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase))
+                foreach (var unit in children[parentId].OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase))
                 {
                     tree.Add(new BusinessUnitItem
                     {
@@ -684,6 +592,7 @@ namespace UserTeamRoleInspector.Core
             EntityCollection ec;
             do
             {
+                _stop.ThrowIfCancellationRequested();
                 ec = _service.RetrieveMultiple(query);
                 list.AddRange(ec.Entities.Select(e => e.ToEntity<T>()));
                 query.PageInfo.PageNumber++;

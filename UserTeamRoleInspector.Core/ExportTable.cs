@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace UserTeamRoleInspector.Core
 {
@@ -45,11 +46,14 @@ namespace UserTeamRoleInspector.Core
             return csv.ToString();
         }
 
+        private static readonly Regex FormulaStart = new Regex(@"(^|[,;\t\r\n])([\s""]*)(?=[=+\-@＝＋－＠])");
+
         private static string Field(string value, string separator)
         {
             if (string.IsNullOrEmpty(value)) return "";
-            // Excel would run a name like =HYPERLINK(...) as a formula.
-            if ("=+-@\t\r".IndexOf(value[0]) >= 0) value = "'" + value;
+            // Excel would run a name like =HYPERLINK(...) as a formula. Also one after a separator inside the
+            // name, even with quotes between, because the file can be opened where Excel splits at another one.
+            value = FormulaStart.Replace(value, "$1$2'");
             return value.Contains(separator) || value.IndexOfAny(new[] { '"', '\r', '\n' }) >= 0
                 ? "\"" + value.Replace("\"", "\"\"") + "\""
                 : value;

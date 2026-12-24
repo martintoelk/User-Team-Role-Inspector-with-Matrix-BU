@@ -121,11 +121,11 @@ namespace UserTeamRoleInspector
             this.tsbExport.Enabled = false;
             this.tsbExport.Text = "Export";
             this.tsbExport.ToolTipText = "Saves a CSV file for Excel, or a diagram. It holds everything you may read, also what is hidden or ignored here.";
-            this.tsmExportUsers.Text = "Roles of all users...";
+            this.tsmExportUsers.Text = "Roles of all users (CSV)...";
             this.tsmExportUsers.Click += new System.EventHandler(this.tsmExportUsers_Click);
-            this.tsmExportTeams.Text = "Roles of all teams...";
+            this.tsmExportTeams.Text = "Roles of all teams (CSV)...";
             this.tsmExportTeams.Click += new System.EventHandler(this.tsmExportTeams_Click);
-            this.tsmExportBusinessUnits.Text = "Business unit hierarchy...";
+            this.tsmExportBusinessUnits.Text = "Business unit hierarchy (CSV)...";
             this.tsmExportBusinessUnits.Click += new System.EventHandler(this.tsmExportBusinessUnits_Click);
             this.tsmExportDrawio.Text = "Business unit diagram for draw.io...";
             this.tsmExportDrawio.Click += new System.EventHandler(this.tsmExportDrawio_Click);
