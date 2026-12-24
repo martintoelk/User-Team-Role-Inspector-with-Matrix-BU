@@ -606,35 +606,55 @@ namespace UserTeamRoleInspector.Core
         /// </summary>
         public ExportTable ExportBusinessUnits()
         {
-            var units = ReadAll<BusinessUnit>(BusinessUnit.EntityLogicalName, BusinessUnit.Fields.BusinessUnitId,
-                BusinessUnit.Fields.Name, BusinessUnit.Fields.ParentBusinessUnitId, BusinessUnit.Fields.IsDisabled);
+            var units = RetrieveBusinessUnits();
             var users = ReadAll<SystemUser>(SystemUser.EntityLogicalName, SystemUser.Fields.SystemUserId,
                     SystemUser.Fields.BusinessUnitId, SystemUser.Fields.IsDisabled)
                 .ToLookup(u => u.BusinessUnitId?.Id ?? Guid.Empty, u => u.IsDisabled == true);
             var teams = ReadTeams().ToLookup(t => t.BusinessUnitId?.Id ?? Guid.Empty);
 
+            var export = new ExportTable("Path", "Level", "Business Unit", "Parent Business Unit", "Disabled",
+                "Enabled Users", "Disabled Users", "Teams") { RecordCount = units.Count };
+            var paths = new Dictionary<Guid, string>();
+            foreach (var unit in units)
+            {
+                paths[unit.Id] = (unit.ParentId == null ? "" : (paths.TryGetValue(unit.ParentId.Value, out var parent) ? parent : ExportTable.NotReadable) + " > ") + unit.Name;
+                export.Rows.Add(new[]
+                {
+                    paths[unit.Id], unit.Level.ToString(), unit.Name, unit.ParentName, unit.IsDisabled ? "Yes" : "No",
+                    users[unit.Id].Count(isDisabled => !isDisabled).ToString(), users[unit.Id].Count(isDisabled => isDisabled).ToString(),
+                    teams[unit.Id].Count().ToString()
+                });
+            }
+            return export;
+        }
+
+        /// <summary>Every business unit in the order of the tree: each one is followed by those below it.</summary>
+        public List<BusinessUnitItem> RetrieveBusinessUnits()
+        {
+            var units = ReadAll<BusinessUnit>(BusinessUnit.EntityLogicalName, BusinessUnit.Fields.BusinessUnitId,
+                BusinessUnit.Fields.Name, BusinessUnit.Fields.ParentBusinessUnitId, BusinessUnit.Fields.IsDisabled);
             var known = new HashSet<Guid>(units.Select(u => u.Id));
             // A business unit whose parent the caller may not read starts a tree of its own.
             var children = units.ToLookup(u => u.ParentBusinessUnitId != null && known.Contains(u.ParentBusinessUnitId.Id) ? u.ParentBusinessUnitId.Id : Guid.Empty);
 
-            var export = new ExportTable("Path", "Level", "Business Unit", "Parent Business Unit", "Disabled",
-                "Enabled Users", "Disabled Users", "Teams") { RecordCount = units.Count };
-            Add(Guid.Empty, "", 1);
-            return export;
+            var tree = new List<BusinessUnitItem>();
+            Add(Guid.Empty, 1);
+            return tree;
 
-            void Add(Guid parentId, string parentPath, int level)
+            void Add(Guid parentId, int level)
             {
                 foreach (var unit in children[parentId].OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase))
                 {
-                    var parent = unit.ParentBusinessUnitId;
-                    var path = (parent != null && level == 1 ? ExportTable.NotReadable + " > " : parentPath) + unit.Name;
-                    export.Rows.Add(new[]
+                    tree.Add(new BusinessUnitItem
                     {
-                        path, level.ToString(), unit.Name, parent?.Name, unit.IsDisabled == true ? "Yes" : "No",
-                        users[unit.Id].Count(isDisabled => !isDisabled).ToString(), users[unit.Id].Count(isDisabled => isDisabled).ToString(),
-                        teams[unit.Id].Count().ToString()
+                        Id = unit.Id,
+                        Name = unit.Name,
+                        ParentId = unit.ParentBusinessUnitId?.Id,
+                        ParentName = unit.ParentBusinessUnitId?.Name,
+                        IsDisabled = unit.IsDisabled == true,
+                        Level = level
                     });
-                    Add(unit.Id, path + " > ", level + 1);
+                    Add(unit.Id, level + 1);
                 }
             }
         }

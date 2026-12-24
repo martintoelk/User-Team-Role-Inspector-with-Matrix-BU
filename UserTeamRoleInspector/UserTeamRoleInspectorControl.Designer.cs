@@ -14,6 +14,8 @@ namespace UserTeamRoleInspector
         private ToolStripMenuItem tsmExportUsers;
         private ToolStripMenuItem tsmExportTeams;
         private ToolStripMenuItem tsmExportBusinessUnits;
+        private ToolStripMenuItem tsmExportDrawio;
+        private ToolStripMenuItem tsmExportMermaid;
 
         private TableLayoutPanel mainLayout;
 
@@ -40,6 +42,7 @@ namespace UserTeamRoleInspector
         private Panel viewTogglePill;
         private PillButton btnPillGrid;
         private PillButton btnPillCards;
+        private PillButton btnPillHierarchy;
 
         private SplitContainer gridsSplit;
         private Label lblDirectHeader;
@@ -47,6 +50,7 @@ namespace UserTeamRoleInspector
         private Label lblTeamHeader;
         private DataGridView dgvTeam;
         private CardListView cardList;
+        private CardListView hierarchyList;
 
         private StatusStrip statusStrip;
         private ToolStripStatusLabel lblStatus;
@@ -60,6 +64,8 @@ namespace UserTeamRoleInspector
             this.tsmExportUsers = new ToolStripMenuItem();
             this.tsmExportTeams = new ToolStripMenuItem();
             this.tsmExportBusinessUnits = new ToolStripMenuItem();
+            this.tsmExportDrawio = new ToolStripMenuItem();
+            this.tsmExportMermaid = new ToolStripMenuItem();
 
             this.mainLayout = new TableLayoutPanel();
 
@@ -86,6 +92,7 @@ namespace UserTeamRoleInspector
             this.viewTogglePill = new Panel();
             this.btnPillGrid = new PillButton();
             this.btnPillCards = new PillButton();
+            this.btnPillHierarchy = new PillButton();
 
             this.gridsSplit = new SplitContainer();
             this.lblDirectHeader = new Label();
@@ -93,6 +100,7 @@ namespace UserTeamRoleInspector
             this.lblTeamHeader = new Label();
             this.dgvTeam = new DataGridView();
             this.cardList = new CardListView();
+            this.hierarchyList = new CardListView();
 
             this.statusStrip = new StatusStrip();
             this.lblStatus = new ToolStripStatusLabel();
@@ -112,14 +120,18 @@ namespace UserTeamRoleInspector
             this.tsbExport.DisplayStyle = ToolStripItemDisplayStyle.Text;
             this.tsbExport.Enabled = false;
             this.tsbExport.Text = "Export";
-            this.tsbExport.ToolTipText = "Saves a CSV file for Excel. It holds everything you may read, also what is hidden or ignored here.";
+            this.tsbExport.ToolTipText = "Saves a CSV file for Excel, or a diagram. It holds everything you may read, also what is hidden or ignored here.";
             this.tsmExportUsers.Text = "Roles of all users...";
             this.tsmExportUsers.Click += new System.EventHandler(this.tsmExportUsers_Click);
             this.tsmExportTeams.Text = "Roles of all teams...";
             this.tsmExportTeams.Click += new System.EventHandler(this.tsmExportTeams_Click);
             this.tsmExportBusinessUnits.Text = "Business unit hierarchy...";
             this.tsmExportBusinessUnits.Click += new System.EventHandler(this.tsmExportBusinessUnits_Click);
-            this.tsbExport.DropDownItems.AddRange(new ToolStripItem[] { this.tsmExportUsers, this.tsmExportTeams, this.tsmExportBusinessUnits });
+            this.tsmExportDrawio.Text = "Business unit diagram for draw.io...";
+            this.tsmExportDrawio.Click += new System.EventHandler(this.tsmExportDrawio_Click);
+            this.tsmExportMermaid.Text = "Business unit diagram for Mermaid...";
+            this.tsmExportMermaid.Click += new System.EventHandler(this.tsmExportMermaid_Click);
+            this.tsbExport.DropDownItems.AddRange(new ToolStripItem[] { this.tsmExportUsers, this.tsmExportTeams, this.tsmExportBusinessUnits, this.tsmExportDrawio, this.tsmExportMermaid });
 
             this.toolStrip.Items.AddRange(new ToolStripItem[] { this.tsbLoad, this.tsbExport });
             this.toolStrip.Location = new System.Drawing.Point(0, 0);
@@ -247,8 +259,8 @@ namespace UserTeamRoleInspector
             this.lblBusinessUnit.AutoEllipsis = true;
             this.lblBusinessUnit.TextAlign = ContentAlignment.MiddleLeft;
 
-            // ---- Grid|Cards segmented toggle, by the detail card / stat tiles ----
-            this.viewTogglePill.Size = new Size(140, 28);
+            // ---- Grid|Cards|Hierarchy segmented toggle, by the detail card / stat tiles ----
+            this.viewTogglePill.Size = new Size(225, 28);
             this.viewTogglePill.Dock = DockStyle.Right;
 
             ConfigurePill(this.btnPillGrid, "Grid", new Rectangle(0, 0, 70, 28));
@@ -257,8 +269,12 @@ namespace UserTeamRoleInspector
             ConfigurePill(this.btnPillCards, "Cards", new Rectangle(70, 0, 70, 28));
             this.btnPillCards.Click += new System.EventHandler(this.btnPillCards_Click);
 
+            ConfigurePill(this.btnPillHierarchy, "Hierarchy", new Rectangle(140, 0, 85, 28));
+            this.btnPillHierarchy.Click += new System.EventHandler(this.btnPillHierarchy_Click);
+
             this.viewTogglePill.Controls.Add(this.btnPillGrid);
             this.viewTogglePill.Controls.Add(this.btnPillCards);
+            this.viewTogglePill.Controls.Add(this.btnPillHierarchy);
 
             // Add order again: Fill first, then from the inner to the outer docked control.
             nameRow.Controls.Add(this.lblName);
@@ -310,9 +326,13 @@ namespace UserTeamRoleInspector
 
             this.cardList.Dock = DockStyle.Fill;
             this.cardList.TabIndex = 1;
+            this.hierarchyList.Dock = DockStyle.Fill;
+            this.hierarchyList.TabIndex = 3;
+            this.hierarchyList.Visible = false;
 
             var detailPanel = new Panel { Dock = DockStyle.Fill, TabIndex = 1 };
             detailPanel.Controls.Add(this.cardList);
+            detailPanel.Controls.Add(this.hierarchyList);
             detailPanel.Controls.Add(this.gridsSplit);
             detailPanel.Controls.Add(this.detailCard);
             this.mainLayout.Controls.Add(detailPanel, 1, 0);

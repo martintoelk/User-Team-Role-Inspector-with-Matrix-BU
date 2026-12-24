@@ -19,6 +19,8 @@ namespace UserTeamRoleInspector.Core
         Neutral,
         /// <summary>The business unit the selected user/team themselves belong to.</summary>
         Home,
+        /// <summary>What comes through someone else, in the green of <see cref="CardAccent.Derived"/>.</summary>
+        Derived,
         /// <summary>Something the reader should notice - today only "disabled".</summary>
         Alert
     }
@@ -60,6 +62,8 @@ namespace UserTeamRoleInspector.Core
         /// <summary>Set by the builder, not by painting: zebra striping has to survive rows of
         /// differing heights, so the parity is decided per section when the rows are made.</summary>
         public bool Alternate { get; private set; }
+        /// <summary>How many steps an entry is moved to the right, for a tree.</summary>
+        public int Indent { get; private set; }
         /// <summary>The whole row in words, for a screen reader. It reads one row at a time, so an
         /// entry also says where the role comes from.</summary>
         public string Spoken { get; private set; }
@@ -78,8 +82,8 @@ namespace UserTeamRoleInspector.Core
                 Spoken = Join(title, meta, count.ToString())
             };
 
-        public static CardRow Entry(string title, IList<CardPill> pills, string spoken, bool alternate) =>
-            new CardRow { Kind = CardRowKind.Entry, Title = title, Pills = pills ?? NoPills, Spoken = spoken, Alternate = alternate };
+        public static CardRow Entry(string title, IList<CardPill> pills, string spoken, bool alternate, int indent = 0) =>
+            new CardRow { Kind = CardRowKind.Entry, Indent = indent, Title = title, Pills = pills ?? NoPills, Spoken = spoken, Alternate = alternate };
 
         public static CardRow Note(string text) =>
             new CardRow { Kind = CardRowKind.Note, Title = text, Pills = NoPills, Spoken = text };
@@ -136,6 +140,50 @@ namespace UserTeamRoleInspector.Core
                 var member = result.Members[i];
                 var pills = member.IsDisabled ? new[] { new CardPill("disabled", CardPillStyle.Alert) } : null;
                 rows.Add(CardRow.Entry(member.Name, pills, CardRow.Join(member.Name, member.IsDisabled ? "disabled" : null), i % 2 == 1));
+            }
+            return rows;
+        }
+
+        /// <summary>The business units as a tree, marked with where the user sits and where their roles apply.</summary>
+        public static List<CardRow> HierarchyForUser(IList<BusinessUnitItem> units, UserRoleInspectionResult result)
+        {
+            return Hierarchy(units, "User's business unit", result.HomeBusinessUnitId, result.HomeBusinessUnitName,
+                result.Assignments.GroupBy(a => a.RoleBusinessUnitId).ToDictionary(g => g.Key, g => (g.First().RoleBusinessUnitName, Pills(
+                    ("Direct roles", g.Count(a => a.Source == AssignmentSource.Direct), CardPillStyle.Home),
+                    ("Through teams", g.Count(a => a.Source == AssignmentSource.Team), CardPillStyle.Derived)))));
+        }
+
+        /// <summary>The business units as a tree, marked with where the team sits and where its roles apply.</summary>
+        public static List<CardRow> HierarchyForTeam(IList<BusinessUnitItem> units, TeamDetailResult result) =>
+            Hierarchy(units, "Team's business unit", result.BusinessUnitId, result.BusinessUnitName,
+                result.Roles.GroupBy(r => r.RoleBusinessUnitId).ToDictionary(g => g.Key, g => (g.First().RoleBusinessUnitName,
+                    Pills(("Team roles", g.Count(), CardPillStyle.Home)))));
+
+        /// <summary>The business units as a tree. Without marks if nothing is selected.</summary>
+        public static List<CardRow> Hierarchy(IList<BusinessUnitItem> units) =>
+            Hierarchy(units, null, Guid.Empty, null, new Dictionary<Guid, (string, List<CardPill>)>());
+
+        private static List<CardPill> Pills(params (string Label, int Count, CardPillStyle Style)[] counts) =>
+            counts.Where(c => c.Count > 0).Select(c => new CardPill($"{c.Label}: {c.Count}", c.Style)).ToList();
+
+        private static List<CardRow> Hierarchy(IList<BusinessUnitItem> units, string homeText, Guid homeId, string homeName, Dictionary<Guid, (string Name, List<CardPill> Pills)> roles)
+        {
+            var rows = new List<CardRow>();
+            // What the tree can't show has to be said, or it would look as if there were no such roles.
+            var known = new HashSet<Guid>(units.Select(u => u.Id));
+            var missing = roles.Where(r => !known.Contains(r.Key)).Select(r => r.Value.Name)
+                .Concat(homeText != null && !known.Contains(homeId) ? new[] { homeName } : new string[0])
+                .Distinct().OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+            if (missing.Count > 0) rows.Add(CardRow.Note("Not in this tree, because you may not read them or they are new: " + string.Join(", ", missing)));
+
+            for (var i = 0; i < units.Count; i++)
+            {
+                var unit = units[i];
+                var pills = new List<CardPill>();
+                if (unit.IsDisabled) pills.Add(new CardPill("disabled", CardPillStyle.Alert));
+                if (homeText != null && unit.Id == homeId) pills.Add(new CardPill(homeText, CardPillStyle.Home));
+                if (roles.TryGetValue(unit.Id, out var here)) pills.AddRange(here.Pills);
+                rows.Add(CardRow.Entry(unit.Name, pills, CardRow.Join(unit.Name, "level " + unit.Level, string.Join(", ", pills.Select(p => p.Text))), i % 2 == 1, unit.Level - 1));
             }
             return rows;
         }

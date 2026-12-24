@@ -56,9 +56,9 @@ namespace UserTeamRoleInspector.Core
         }
 
         /// <summary>The environment is only named here, so that the columns stay the same for a comparison.</summary>
-        public static string FileName(string what, string environment, DateTime date)
+        public static string FileName(string what, string environment, DateTime date, string extension = "csv")
         {
-            var name = $"{what} - {environment} - {date:yyyy-MM-dd}.csv";
+            var name = $"{what} - {environment} - {date:yyyy-MM-dd}.{extension}";
             return string.Join("_", name.Split(Path.GetInvalidFileNameChars().Concat("\\/:*?\"<>|").ToArray()));
         }
     }

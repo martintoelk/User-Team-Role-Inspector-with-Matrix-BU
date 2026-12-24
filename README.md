@@ -54,7 +54,7 @@ plugin.
 
 ### Export
 
-**Export** in the toolbar saves a CSV file for Excel. It works once a list is loaded.
+**Export** in the toolbar saves a CSV file for Excel, or a diagram. It works once a list is loaded.
 
 | File | One row per | Columns |
 |------|-------------|---------|
@@ -65,10 +65,16 @@ plugin.
 - Everything is read again and the filters don't matter: disabled users and all kinds of teams are in it.
 - Users and teams without a role have one row with **(no roles)**. **(not readable)** marks a role, team or parent
   that your privileges hide.
+- The business unit hierarchy can also be saved as a diagram: a `.drawio` file for diagrams.net and draw.io Desktop,
+  or a `.mmd` file with Mermaid text. Many Mermaid viewers refuse more than 500 lines between boxes; the tool then
+  says so, and draw.io is the better choice.
 - If Excel shows everything in one column, use **Data > From Text/CSV**.
 - The files hold names and sign-in names of people. Store and share them accordingly.
 
 ### In both modes
+
+- **Hierarchy**, next to **Grid** and **Cards**, shows the business units as a tree. For the selected user or team it
+  marks their own business unit, and how many of their roles (direct, through teams) belong to each business unit.
 
 - The status bar always names the **environment** you are connected to. After switching to another
   connection the lists are emptied and say so; nothing is loaded until you ask for it.
@@ -160,6 +166,7 @@ See `CONTEXT.md` for the full glossary; the short version:
 | `UserTeamRoleInspector.Core/TeamRoleInspectionService.cs` | Query/aggregation logic (direct + team-derived roles for User mode, team roles + members for Team mode), depends only on `IOrganizationService` |
 | `UserTeamRoleInspector.Core/Models.cs` | `UserItem`, `Assignment`, `UserRoleInspectionResult`, `AssignmentSource`, `TeamItem`, `TeamRoleItem`, `TeamMemberItem`, `TeamDetailResult` |
 | `UserTeamRoleInspector.Core/ExportTable.cs` | The exported table and how it becomes a CSV file; no library needed |
+| `UserTeamRoleInspector.Core/BusinessUnitDiagram.cs` | Draws the business unit hierarchy for draw.io and Mermaid |
 | `UserTeamRoleInspector.Core/ToolSession.cs` | State machine: which connection the rows belong to and which read may run or be shown |
 | `UserTeamRoleInspector.Core/CardRows.cs` | What the card view shows and what a screen reader says for each row; keyboard movement between rows |
 | `UserTeamRoleInspector.Core/RoleHandoff.cs` | Reader for the payload the Role Assigner hands over the message bus |

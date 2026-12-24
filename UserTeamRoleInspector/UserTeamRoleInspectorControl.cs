@@ -28,6 +28,8 @@ namespace UserTeamRoleInspector
         // text filter, and for Users, the hide-disabled checkbox, applied).
         private List<UserItem> _allUsers = new List<UserItem>();
         private List<TeamItem> _allTeams = new List<TeamItem>();
+        // In the order of the tree. Read again with every list.
+        private List<BusinessUnitItem> _businessUnits = new List<BusinessUnitItem>();
 
         // Parallel to lbUsers.Items for the active mode: which item each visible row maps to.
         private List<UserItem> _filteredUsers = new List<UserItem>();
@@ -73,6 +75,7 @@ namespace UserTeamRoleInspector
             _loaded.Clear();
             _allUsers = new List<UserItem>();
             _allTeams = new List<TeamItem>();
+            _businessUnits = new List<BusinessUnitItem>();
             PopulateList();
         }
 
@@ -122,6 +125,12 @@ namespace UserTeamRoleInspector
         private void tsmExportBusinessUnits_Click(object sender, EventArgs e) =>
             ExecuteMethod(ExportBusinessUnits);
 
+        private void tsmExportDrawio_Click(object sender, EventArgs e) =>
+            ExecuteMethod(ExportDrawio);
+
+        private void tsmExportMermaid_Click(object sender, EventArgs e) =>
+            ExecuteMethod(ExportMermaid);
+
         private void txtUserFilter_TextChanged(object sender, EventArgs e) => PopulateList();
 
         private void chkHideDisabled_CheckedChanged(object sender, EventArgs e) => PopulateList();
@@ -158,19 +167,19 @@ namespace UserTeamRoleInspector
 
         private void btnPillModeTeams_Click(object sender, EventArgs e) => SwitchMode(PickerMode.Teams);
 
-        // Switching the toggle re-renders the already-loaded result; it never re-queries Dataverse.
-        private void btnPillGrid_Click(object sender, EventArgs e)
-        {
-            gridsSplit.Visible = true;
-            cardList.Visible = false;
-            btnPillGrid.Checked = true;
-        }
+        // Switching the toggle shows what is already there; it never re-queries Dataverse.
+        private void btnPillGrid_Click(object sender, EventArgs e) => ShowView(btnPillGrid);
 
-        private void btnPillCards_Click(object sender, EventArgs e)
+        private void btnPillCards_Click(object sender, EventArgs e) => ShowView(btnPillCards);
+
+        private void btnPillHierarchy_Click(object sender, EventArgs e) => ShowView(btnPillHierarchy);
+
+        private void ShowView(PillButton view)
         {
-            cardList.Visible = true;
-            gridsSplit.Visible = false;
-            btnPillCards.Checked = true;
+            cardList.Visible = view == btnPillCards;
+            gridsSplit.Visible = view == btnPillGrid;
+            hierarchyList.Visible = view == btnPillHierarchy;
+            view.Checked = true;
         }
 
         // ------------------------------------------------------------------ Mode switch
@@ -183,9 +192,8 @@ namespace UserTeamRoleInspector
 
             // Both modes have sections the cards can band up - direct/per-team in user mode, the
             // team's own roles and its members in team mode - so the toggle stays available in both.
-            cardList.Visible = true;
-            gridsSplit.Visible = false;
-            btnPillCards.Checked = true;
+            // The business units are the same for both, so the hierarchy may stay.
+            if (!btnPillHierarchy.Checked) ShowView(btnPillCards);
 
             ClearDetail();
             PopulateList();
@@ -346,9 +354,9 @@ namespace UserTeamRoleInspector
         {
             if (_mode == PickerMode.Users)
             {
-                Run(SessionJob.Load, "users", service => service.RetrieveUsers(), users =>
+                Run(SessionJob.Load, "users", service => (service.RetrieveUsers(), service.RetrieveBusinessUnits()), read =>
                 {
-                    _allUsers = users;
+                    (_allUsers, _businessUnits) = read;
                     _loaded.Add(PickerMode.Users);
                     _changedTo = null;
                     PopulateList();
@@ -358,9 +366,9 @@ namespace UserTeamRoleInspector
             {
                 var ignoreAgentTeams = chkIgnoreAgentTeams.Checked;
                 var ignoreAccessTeams = chkIgnoreAccessTeams.Checked;
-                Run(SessionJob.Load, "teams", service => service.RetrieveTeams(ignoreAgentTeams, ignoreAccessTeams), teams =>
+                Run(SessionJob.Load, "teams", service => (service.RetrieveTeams(ignoreAgentTeams, ignoreAccessTeams), service.RetrieveBusinessUnits()), read =>
                 {
-                    _allTeams = teams;
+                    (_allTeams, _businessUnits) = read;
                     _loaded.Add(PickerMode.Teams);
                     _changedTo = null;
                     PopulateList();
@@ -395,23 +403,43 @@ namespace UserTeamRoleInspector
         private void ExportBusinessUnits() => Export("Business unit hierarchy", service => service.ExportBusinessUnits(),
             table => $"{table.RecordCount:N0} business units were saved.");
 
+        private void ExportDrawio() => ExportDiagram("drawio", diagram => diagram.ToDrawio(),
+            _ => " Open it with diagrams.net or draw.io Desktop.");
+
+        private void ExportMermaid() => ExportDiagram("mmd", diagram => diagram.ToMermaid(),
+            text => BusinessUnitDiagram.IsTooBigForMermaid(text)
+                ? " It is too big for the usual limits of Mermaid, so many viewers will refuse it. Take draw.io instead."
+                : " Paste the text into any page that shows Mermaid.");
+
+        private void ExportDiagram(string extension, Func<BusinessUnitDiagram, string> draw, Func<string, string> note)
+        {
+            var environment = EnvironmentName;
+            Run(SessionJob.Read, "business unit hierarchy", service => service.ExportBusinessUnits(), table =>
+            {
+                var text = draw(new BusinessUnitDiagram(table));
+                Save(text, new UTF8Encoding(false), ExportTable.FileName("Business unit hierarchy", environment, DateTime.Now, extension),
+                    $"{table.RecordCount:N0} business units were saved.\r\n\r\nOnly what you may read is in the file.{note(text)}");
+            });
+        }
+
         private void Export(string name, Func<TeamRoleInspectionService, ExportTable> read, Func<ExportTable, string> count, string note = "")
         {
             var environment = EnvironmentName;
-            Run(SessionJob.Read, char.ToLowerInvariant(name[0]) + name.Substring(1), read, table => Save(table,
+            // With the mark at the start, because Excel takes the file for ANSI without it.
+            Run(SessionJob.Read, char.ToLowerInvariant(name[0]) + name.Substring(1), read, table => Save(
+                table.ToCsv(CultureInfo.CurrentCulture.TextInfo.ListSeparator), new UTF8Encoding(true),
                 ExportTable.FileName(name, environment, DateTime.Now),
                 $"{count(table)}\r\n\r\nOnly what you may read is in the file.{note}"));
         }
 
-        private void Save(ExportTable table, string fileName, string done)
+        private void Save(string content, Encoding encoding, string fileName, string done)
         {
             var path = AskWhereToSave(fileName);
             while (path != null)
             {
                 try
                 {
-                    // With the mark at the start, because Excel takes the file for ANSI without it.
-                    File.WriteAllText(path, table.ToCsv(CultureInfo.CurrentCulture.TextInfo.ListSeparator), new UTF8Encoding(true));
+                    File.WriteAllText(path, content, encoding);
                     MessageBox.Show(this, $"{done}\r\n\r\n{path}", "Export saved", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
@@ -428,7 +456,8 @@ namespace UserTeamRoleInspector
         /// <summary>The chosen path, or null if the user cancels. A field, because a test rig can't answer a file dialog.</summary>
         private Func<string, string> AskWhereToSave = fileName =>
         {
-            using (var dialog = new SaveFileDialog { FileName = fileName, Filter = "CSV file (*.csv)|*.csv", DefaultExt = "csv" })
+            var extension = Path.GetExtension(fileName).TrimStart('.');
+            using (var dialog = new SaveFileDialog { FileName = fileName, Filter = $"{extension} file (*.{extension})|*.{extension}", DefaultExt = extension })
                 return dialog.ShowDialog() == DialogResult.OK ? dialog.FileName : null;
         };
 
@@ -653,6 +682,7 @@ namespace UserTeamRoleInspector
             dgvTeam.Rows.Clear();
             ShowNote(note);
             cardList.AccessibleName = name;
+            hierarchyList.AccessibleName = "Business units, " + name;
 
             lblName.Text = name;
             lblBusinessUnit.Text = string.IsNullOrEmpty(businessUnit) ? "" : "Business unit: " + businessUnit;
@@ -661,9 +691,10 @@ namespace UserTeamRoleInspector
             lblTeamTile.Visible = false;
         }
 
-        /// <summary>Instead of rows, in the cards and in the grid.</summary>
+        /// <summary>Instead of rows, in the cards and in the grid. The hierarchy is there without a selection too.</summary>
         private void ShowNote(string note)
         {
+            hierarchyList.SetRows(new[] { CardRow.Note(note) }.Concat(_loaded.Contains(_mode) ? CardRows.Hierarchy(_businessUnits) : new List<CardRow>()));
             cardList.SetRows(new[] { CardRow.Note(note) });
             lblGridNote.Text = note;
             lblGridNote.Visible = note.Length > 0;
@@ -693,6 +724,7 @@ namespace UserTeamRoleInspector
                 dgvTeam.Rows.Add(a.RoleName, a.RoleBusinessUnitName, a.SourceTeamName, a.TeamBusinessUnitName);
 
             cardList.SetRows(CardRows.ForUser(result));
+            ShowHierarchy(CardRows.HierarchyForUser(_businessUnits, result), result.HomeBusinessUnitId);
         }
 
         private void PopulateTeamDetail(TeamDetailResult result)
@@ -706,6 +738,14 @@ namespace UserTeamRoleInspector
                 dgvTeam.Rows.Add(m.IsDisabled ? $"{m.Name}  (disabled)" : m.Name);
 
             cardList.SetRows(CardRows.ForTeam(result));
+            ShowHierarchy(CardRows.HierarchyForTeam(_businessUnits, result), result.BusinessUnitId);
+        }
+
+        /// <summary>Scrolled to the record's own business unit. The tree ends the rows, a note can come before it.</summary>
+        private void ShowHierarchy(List<CardRow> rows, Guid homeId)
+        {
+            var home = _businessUnits.FindIndex(u => u.Id == homeId);
+            hierarchyList.SetRows(rows, home < 0 ? -1 : rows.Count - _businessUnits.Count + home);
         }
 
         private static void Grid_ColumnHeaderMouseClick(object sender, DataGridViewCellMouseEventArgs e)

@@ -103,6 +103,19 @@ namespace UserTeamRoleInspector.Core
         public bool IsDisabled { get; set; }
     }
 
+    /// <summary>A business unit and where it stands in the tree.</summary>
+    public class BusinessUnitItem
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; }
+        /// <summary>Also set if the caller may not read the parent.</summary>
+        public Guid? ParentId { get; set; }
+        public string ParentName { get; set; }
+        public bool IsDisabled { get; set; }
+        /// <summary>1 at the top.</summary>
+        public int Level { get; set; }
+    }
+
     /// <summary>Everything the inspector shows for one selected team: its own roles and its
     /// member users. The team-mode counterpart of <see cref="UserRoleInspectionResult"/>.</summary>
     public class TeamDetailResult

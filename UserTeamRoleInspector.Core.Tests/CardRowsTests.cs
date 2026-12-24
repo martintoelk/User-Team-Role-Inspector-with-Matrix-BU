@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Xunit;
@@ -14,6 +15,49 @@ namespace UserTeamRoleInspector.Core.Tests
             SourceTeamName = team,
             TeamBusinessUnitName = teamBusinessUnit
         };
+
+        private static readonly Guid Root = Guid.NewGuid(), Europe = Guid.NewGuid(), Hidden = Guid.NewGuid();
+        private static readonly BusinessUnitItem[] Units =
+        {
+            new BusinessUnitItem { Id = Root, Name = "Contoso", Level = 1 },
+            new BusinessUnitItem { Id = Europe, Name = "Europe", Level = 2, ParentId = Root, IsDisabled = true }
+        };
+
+        private static string[] Tree(IEnumerable<CardRow> rows) =>
+            rows.Select(r => $"{r.Indent} {r.Title} [{string.Join("; ", r.Pills.Select(p => p.Text))}]").ToArray();
+
+        [Fact]
+        public void Hierarchy_MarksWhereTheUserSits_AndWhereTheirRolesApply()
+        {
+            Assignment Held(AssignmentSource source, Guid unit) => new Assignment { Source = source, RoleBusinessUnitId = unit, RoleBusinessUnitName = "x" };
+            var rows = CardRows.HierarchyForUser(Units, new UserRoleInspectionResult
+            {
+                HomeBusinessUnitId = Europe,
+                Assignments = { Held(AssignmentSource.Direct, Root), Held(AssignmentSource.Team, Root), Held(AssignmentSource.Team, Root), Held(AssignmentSource.Direct, Europe) }
+            });
+
+            Assert.Equal(new[] { "0 Contoso [Direct roles: 1; Through teams: 2]", "1 Europe [disabled; User's business unit; Direct roles: 1]" }, Tree(rows));
+            Assert.Equal("Europe, level 2, disabled, User's business unit, Direct roles: 1", rows[1].Spoken);
+        }
+
+        [Fact]
+        public void Hierarchy_OfATeam_NamesTheBusinessUnitsItCanNotShow()
+        {
+            var rows = CardRows.HierarchyForTeam(Units, new TeamDetailResult
+            {
+                BusinessUnitId = Hidden,
+                BusinessUnitName = "Secret",
+                Roles = { new TeamRoleItem { RoleBusinessUnitId = Hidden, RoleBusinessUnitName = "Secret" }, new TeamRoleItem { RoleBusinessUnitId = Root, RoleBusinessUnitName = "Contoso" } }
+            });
+
+            Assert.Equal(new[] { "0 Not in this tree, because you may not read them or they are new: Secret []", "0 Contoso [Team roles: 1]", "1 Europe [disabled]" }, Tree(rows));
+        }
+
+        [Fact]
+        public void Hierarchy_WithoutASelection_HasNoMarks()
+        {
+            Assert.Equal(new[] { "0 Contoso []", "1 Europe [disabled]" }, Tree(CardRows.Hierarchy(Units)));
+        }
 
         private static List<CardRow> User(params Assignment[] assignments) =>
             CardRows.ForUser(new UserRoleInspectionResult { HomeBusinessUnitName = "Europe", Assignments = assignments.ToList() });

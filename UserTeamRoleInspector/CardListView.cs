@@ -39,6 +39,9 @@ namespace UserTeamRoleInspector
         private const int PillIndent = 28;
         private const int PillLineHeight = 21;
         private const int NameGap = 16;
+        private const int TreeIndent = 22;
+        /// <summary>However deep the tree is, this much of the width stays for the name.</summary>
+        private const int MinNameRoom = 140;
         private const int AccentBarWidth = 4;
         private const int FallbackWheelRows = 3;
 
@@ -91,6 +94,8 @@ namespace UserTeamRoleInspector
         private int _measuredAt = -1;
         private int _offset;
         private int _hoverIndex = -1;
+        /// <summary>A row to scroll to as soon as the rows are measured, which needs a handle.</summary>
+        private int _show = -1;
         private bool _highContrast = SystemInformation.HighContrast;
         private int _selectedIndex = -1;
 
@@ -108,13 +113,15 @@ namespace UserTeamRoleInspector
 
         /// <summary>Replaces everything shown. Rows are built by the caller so this control
         /// knows nothing about assignments, teams or business units.</summary>
-        public void SetRows(IEnumerable<CardRow> rows)
+        /// <param name="show">A row to scroll to, without making it the current one.</param>
+        public void SetRows(IEnumerable<CardRow> rows, int show = -1)
         {
             _rows.Clear();
             if (rows != null) _rows.AddRange(rows);
             _hoverIndex = -1;
             _selectedIndex = -1;
             _offset = 0;
+            _show = show;
             _measuredAt = -1;
             Relayout();
             AccessibilityNotifyClients(AccessibleEvents.Reorder, -1);
@@ -181,6 +188,11 @@ namespace UserTeamRoleInspector
                     }
                 }
                 _measuredAt = ClientSize.Width;
+                if (_show >= 0 && _show < _layout.Count && ClientSize.Height > 0)
+                {
+                    _offset = Math.Max(0, _layout[_show].Top - ClientSize.Height / 3);
+                    _show = -1;
+                }
             }
 
             UpdateScrollBar();
@@ -393,6 +405,9 @@ namespace UserTeamRoleInspector
                 case CardPillStyle.Home:
                     fill = OwnFill; ink = OwnInk; border = OwnBorder;
                     break;
+                case CardPillStyle.Derived:
+                    fill = DerivedFill; ink = DerivedInk; border = DerivedBorder;
+                    break;
                 case CardPillStyle.Alert:
                     fill = AlertFill; ink = AlertInk; border = AlertBorder;
                     break;
@@ -416,13 +431,14 @@ namespace UserTeamRoleInspector
         // Measuring and painting must agree on where every pill sits, so both go through here.
         private EntryLayout LayoutEntry(CardRow row, int width, Graphics g)
         {
-            var available = width - PadLeft - PadRight;
+            var left = PadLeft + Math.Min(row.Indent * TreeIndent, Math.Max(0, width - PadLeft - PadRight - MinNameRoom));
+            var available = width - left - PadRight;
             var pills = row.Pills;
 
             if (pills.Count == 0 || available <= 0)
             {
                 return new EntryLayout(
-                    new Rectangle(PadLeft, 0, Math.Max(0, available), EntryHeight),
+                    new Rectangle(left, 0, Math.Max(0, available), EntryHeight),
                     new List<Rectangle>(),
                     EntryHeight);
             }
@@ -441,7 +457,7 @@ namespace UserTeamRoleInspector
             // Everything on one line: name left, pills flush right.
             if (nameWidth + NameGap + pillsWidth <= available)
             {
-                var x = PadLeft + available - pillsWidth;
+                var x = left + available - pillsWidth;
                 var y = (EntryHeight - PillHeight) / 2;
                 for (var i = 0; i < pills.Count; i++)
                 {
@@ -449,13 +465,13 @@ namespace UserTeamRoleInspector
                     x += widths[i] + PillGap;
                 }
                 return new EntryLayout(
-                    new Rectangle(PadLeft, 0, available - pillsWidth - NameGap, EntryHeight),
+                    new Rectangle(left, 0, available - pillsWidth - NameGap, EntryHeight),
                     rects,
                     EntryHeight);
             }
 
             // Otherwise the name keeps the first line and the pills wrap under it, indented.
-            var lineLeft = PadLeft + PillIndent;
+            var lineLeft = left + PillIndent;
             // A pill wider than the line still gets its own line rather than none at all.
             var lineRoom = Math.Max(widths[0], width - PadRight - lineLeft);
             var lineX = lineLeft;
@@ -473,7 +489,7 @@ namespace UserTeamRoleInspector
             }
 
             return new EntryLayout(
-                new Rectangle(PadLeft, 0, Math.Max(0, available), EntryHeight - 3),
+                new Rectangle(left, 0, Math.Max(0, available), EntryHeight - 3),
                 rects,
                 lineY + PillHeight + 6);
         }

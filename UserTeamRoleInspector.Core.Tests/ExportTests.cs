@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Xml.Linq;
 using Microsoft.Xrm.Sdk;
 using Xunit;
 
@@ -137,6 +138,58 @@ namespace UserTeamRoleInspector.Core.Tests
             BusinessUnit(Sales, "Sales", Root, "Contoso");
 
             Assert.Equal("(not readable) > Sales|1|Sales|Contoso|No|0|0|0", Assert.Single(Lines(new TeamRoleInspectionService(_fake).ExportBusinessUnits())));
+        }
+
+        /// <summary>Root > (1. "A" <b>, East > Deep), one without a readable parent.</summary>
+        private static BusinessUnitDiagram Diagram()
+        {
+            var table = new ExportTable();
+            table.Rows.Add(new[] { "Root", "1", "Root", null, "No", "1", "0", "2" });
+            table.Rows.Add(new[] { "", "2", "1. \"A\" <b> & \u0001ß", "Root", "Yes", "0", "0", "1" });
+            table.Rows.Add(new[] { "", "2", "East", "Root", "No", "3", "0", "1" });
+            table.Rows.Add(new[] { "", "3", "Deep", "East", "No", "0", "0", "0" });
+            table.Rows.Add(new[] { "", "1", "Lost", "Hidden", "No", "0", "0", "0" });
+            return new BusinessUnitDiagram(table);
+        }
+
+        [Fact]
+        public void Mermaid_HasEveryBusinessUnitBelowItsParent_AndNoNameIsMarkup()
+        {
+            Assert.Equal(string.Join("\n",
+                "flowchart LR",
+                "    bu0[\"Root<br/>1 enabled user, 2 teams\"]",
+                "    bu1[\"1#46; #34;A#34; #60;b#62; #38;  ß<br/>0 enabled users, 1 team, disabled\"]:::disabled",
+                "    bu2[\"East<br/>3 enabled users, 1 team\"]",
+                "    bu3[\"Deep<br/>0 enabled users, 0 teams\"]",
+                "    bu4[\"Lost<br/>0 enabled users, 0 teams, parent not readable\"]",
+                "    bu0 --> bu1",
+                "    bu0 --> bu2",
+                "    bu2 --> bu3",
+                "    classDef disabled stroke-dasharray: 4 4",
+                ""), Diagram().ToMermaid());
+        }
+
+        [Fact]
+        public void Mermaid_SaysWhenItIsTooBig()
+        {
+            var table = new ExportTable();
+            table.Rows.Add(new[] { "", "1", "Root", null, "No", "0", "0", "0" });
+            for (var i = 0; i < 500; i++) table.Rows.Add(new[] { "", "2", "U", "Root", "No", "0", "0", "0" });
+            Assert.False(BusinessUnitDiagram.IsTooBigForMermaid(new BusinessUnitDiagram(table).ToMermaid()));
+            table.Rows.Add(table.Rows[1]);
+            Assert.True(BusinessUnitDiagram.IsTooBigForMermaid(new BusinessUnitDiagram(table).ToMermaid()));
+        }
+
+        [Fact]
+        public void Drawio_HasEveryBusinessUnit_WithoutOverlap_AndConnectedToItsParent()
+        {
+            var cells = XElement.Parse(Diagram().ToDrawio()).Descendants("mxCell").ToList();
+            var boxes = cells.Where(c => (string)c.Attribute("vertex") == "1").ToList();
+
+            Assert.Equal(new[] { "Root", "1. \"A\" <b> &  ß", "East", "Deep", "Lost" }, boxes.Select(b => ((string)b.Attribute("value")).Split('\n')[0]));
+            Assert.Equal(5, boxes.Select(b => (string)b.Element("mxGeometry").Attribute("x") + "/" + (string)b.Element("mxGeometry").Attribute("y")).Distinct().Count());
+            Assert.Equal(new[] { "0/40", "280/0", "280/80", "560/80", "0/160" }, boxes.Select(b => (string)b.Element("mxGeometry").Attribute("x") + "/" + (string)b.Element("mxGeometry").Attribute("y")));
+            Assert.Equal(new[] { "bu0>bu1", "bu0>bu2", "bu2>bu3" }, cells.Where(c => (string)c.Attribute("edge") == "1").Select(c => (string)c.Attribute("source") + ">" + (string)c.Attribute("target")));
         }
 
         [Theory]
