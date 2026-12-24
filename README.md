@@ -62,7 +62,7 @@ plugin.
   are. **Cards** lists the users with the role directly, then every team with its members. **Grid** has one row per user
   and way they get the role, and the teams below.
 - **Hierarchy** marks the role's business unit and shows in which business units its users and teams are.
-- Only the copy you picked counts. The same role in another business unit is another row.
+- Only the copy you picked counts. The same role in another business unit is another row, and the header says how many other copies there are and how many of them are in use.
 - Disabled users are listed and marked. Records your privileges hide are missing from the counts.
 
 ### Give the direct roles to others
