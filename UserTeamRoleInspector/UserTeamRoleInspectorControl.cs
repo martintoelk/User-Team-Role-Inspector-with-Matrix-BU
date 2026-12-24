@@ -36,6 +36,9 @@ namespace UserTeamRoleInspector
         // Which connection the lists belong to and what is running. Only touched on the UI thread.
         private readonly ToolSession _session = new ToolSession();
 
+        // A load was asked for while another one was running.
+        private bool _loadNext;
+
         public UserTeamRoleInspectorControl()
         {
             InitializeComponent();
@@ -213,12 +216,10 @@ namespace UserTeamRoleInspector
             var handoff = _pendingHandoff;
             if (handoff == null) return;
 
-            PickerMode mode;
-            switch (handoff.Entity)
+            if (!(ModeFor(handoff) is PickerMode mode))
             {
-                case "systemuser": mode = PickerMode.Users; break;
-                case "team": mode = PickerMode.Teams; break;
-                default: _pendingHandoff = null; return;   // a record kind this build can't show
+                _pendingHandoff = null;   // a record kind this build can't show
+                return;
             }
 
             // ExecuteMethod opens the host's connection dialog when there is no service yet,
@@ -273,6 +274,11 @@ namespace UserTeamRoleInspector
             SelectListViewIndex(index);
         }
 
+        private static PickerMode? ModeFor(RoleHandoff handoff) =>
+            handoff.Entity == "systemuser" ? PickerMode.Users
+            : handoff.Entity == "team" ? PickerMode.Teams
+            : (PickerMode?)null;
+
         // ------------------------------------------------------------------ Load
 
         /// <summary>Loads the list of the current mode. Passed to ExecuteMethod, so it must not get an overload.</summary>
@@ -312,13 +318,20 @@ namespace UserTeamRoleInspector
         /// </summary>
         private void Run<T>(SessionJob job, string message, Func<TeamRoleInspectionService, T> read, Action<T> show)
         {
-            if (!_session.MayStart(job)) return;
+            if (!_session.MayStart(job))
+            {
+                // While connecting, the host lets the user click Load twice. The second connection makes
+                // the first load worthless, so the second load has to follow.
+                if (job == SessionJob.Load) _loadNext = true;
+                return;
+            }
 
             // Taken here and not in Work: by the time the worker runs, Service may be another one.
             var service = new TeamRoleInspectionService(Service);
 
             if (_session.Job == SessionJob.Detail && job == SessionJob.Load) Deselect();
             _session.TryStart(job, out var ticket);
+            var mode = _mode;
             if (job == SessionJob.Load) SetLocked(true);
 
             WorkAsync(new WorkAsyncInfo
@@ -341,13 +354,22 @@ namespace UserTeamRoleInspector
                     {
                         // Deselecting lets a click on the same row try again.
                         if (job == SessionJob.Detail) Deselect();
-                        else _pendingHandoff = null;
+                        // Another list failing says nothing about the one the handoff needs.
+                        else if (_pendingHandoff != null && ModeFor(_pendingHandoff) == mode) _pendingHandoff = null;
                         MessageBox.Show(this, args.Error.Message, "Load failed",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        return;
                     }
 
-                    if (job == SessionJob.Load) OpenHandoff();
+                    if (job != SessionJob.Load) return;
+                    if (_loadNext)
+                    {
+                        _loadNext = false;
+                        LoadList();
+                    }
+                    else
+                    {
+                        OpenHandoff();
+                    }
                 }
             });
         }
