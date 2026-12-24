@@ -39,9 +39,15 @@ namespace UserTeamRoleInspector
         // A load was asked for while another one was running.
         private bool _loadNext;
 
+        // The new connection's name after a switch, until something was loaded from it.
+        private string _changedTo;
+
         public UserTeamRoleInspectorControl()
         {
             InitializeComponent();
+            ConfigureMode();
+            ShowEnvironment();
+            ClearDetail();
             ConnectionUpdated += OnConnectionSwitched;
         }
 
@@ -58,10 +64,45 @@ namespace UserTeamRoleInspector
             }
 
             _session.ConnectionSwitched();
+            if (_connected) _changedTo = EnvironmentName;
+            _connected = true;
+            ShowEnvironment();
             _loaded.Clear();
             _allUsers = new List<UserItem>();
             _allTeams = new List<TeamItem>();
             PopulateList();
+        }
+
+        private bool _connected;
+
+        private string EnvironmentName =>
+            string.IsNullOrEmpty(ConnectionDetail?.ConnectionName) ? "another environment" : ConnectionDetail.ConnectionName;
+
+        /// <summary>
+        /// XrmToolBox doesn't know which environments are production, but the text that users give a
+        /// highlighted connection usually says it.
+        /// </summary>
+        private void ShowEnvironment()
+        {
+            var name = ConnectionDetail?.ConnectionName;
+            var highlight = ConnectionDetail?.IsEnvironmentHighlightSet == true ? ConnectionDetail.EnvironmentHighlightingInfo?.Text : null;
+            var text = !_connected ? "Not connected"
+                : "Environment: " + (string.IsNullOrEmpty(name) ? "(no name)" : name) + (string.IsNullOrEmpty(highlight) ? "" : $" ({highlight})");
+
+            lblEnvironment.Text = text.Length > MaxEnvironmentLength ? text.Substring(0, MaxEnvironmentLength - 1) + "…" : text;
+            lblEnvironment.ToolTipText = text + "\r\n" + ConnectionDetail?.WebApplicationUrl;
+            lblEnvironment.AccessibleName = text;
+        }
+
+        // The status strip drops an item that doesn't fit instead of shortening it.
+        private const int MaxEnvironmentLength = 60;
+
+        // F5 as in a browser. The host has no use for it.
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData != Keys.F5) return base.ProcessCmdKey(ref msg, keyData);
+            if (toolStrip.Enabled) tsbLoad.PerformClick();
+            return true;
         }
 
         // ------------------------------------------------------------------ UI events
@@ -110,14 +151,14 @@ namespace UserTeamRoleInspector
         {
             gridsSplit.Visible = true;
             cardList.Visible = false;
-            SetPillActive(btnPillGrid, btnPillCards);
+            btnPillGrid.Checked = true;
         }
 
         private void btnPillCards_Click(object sender, EventArgs e)
         {
             cardList.Visible = true;
             gridsSplit.Visible = false;
-            SetPillActive(btnPillCards, btnPillGrid);
+            btnPillCards.Checked = true;
         }
 
         // ------------------------------------------------------------------ Mode switch
@@ -126,12 +167,22 @@ namespace UserTeamRoleInspector
         {
             if (_mode == mode) return;
             _mode = mode;
+            ConfigureMode();
 
-            var isUsers = mode == PickerMode.Users;
-            if (isUsers)
-                SetPillActive(btnPillModeUsers, btnPillModeTeams);
-            else
-                SetPillActive(btnPillModeTeams, btnPillModeUsers);
+            // Both modes have sections the cards can band up - direct/per-team in user mode, the
+            // team's own roles and its members in team mode - so the toggle stays available in both.
+            cardList.Visible = true;
+            gridsSplit.Visible = false;
+            btnPillCards.Checked = true;
+
+            ClearDetail();
+            PopulateList();
+        }
+
+        private void ConfigureMode()
+        {
+            var isUsers = _mode == PickerMode.Users;
+            (isUsers ? btnPillModeUsers : btnPillModeTeams).Checked = true;
 
             lblUsers.Text = isUsers ? "Users" : "Teams";
             chkHideDisabled.Visible = isUsers;
@@ -139,27 +190,24 @@ namespace UserTeamRoleInspector
             chkIgnoreAccessTeams.Visible = !isUsers;
             tsbLoad.Text = isUsers ? "Load / Refresh Users" : "Load / Refresh Teams";
 
-            // Both modes have sections the cards can band up - Direct/per-team in user mode, the
-            // team's own roles and its members in team mode - so the toggle stays available in both.
-            cardList.Visible = true;
-            gridsSplit.Visible = false;
-            SetPillActive(btnPillCards, btnPillGrid);
+            lblDirectHeader.Text = isUsers ? "Direct roles" : "Team roles";
+            lblTeamHeader.Text = isUsers ? "Roles through teams" : "Team members";
 
-            lblDirectHeader.Text = isUsers ? "Direct Assignments" : "Team Roles";
-            lblTeamHeader.Text = isUsers ? "Team-Derived Assignments" : "Team Members";
+            txtUserFilter.AccessibleName = isUsers ? "Search users" : "Search teams";
+            lbUsers.AccessibleName = lblUsers.Text;
+            dgvDirect.AccessibleName = lblDirectHeader.Text;
+            dgvTeam.AccessibleName = lblTeamHeader.Text;
 
-            ConfigureListView(lbUsers, isUsers
-                ? new[] { "Full Name", "Business Unit", "Direct Assignments", "Team-Derived Assignments" }
-                : new[] { "Team Name", "Business Unit", "Team Type", "Roles", "Members" });
+            if (isUsers)
+                ConfigureListView(("Full Name", 0), ("Business Unit", 0), ("Direct", 55), ("Through teams", 105));
+            else
+                ConfigureListView(("Team Name", 0), ("Business Unit", 0), ("Team Type", 100), ("Roles", 50), ("Members", 70));
 
             dgvTeam.Columns.Clear();
             if (isUsers)
                 ConfigureGrid(dgvTeam, "Role", "Role Business Unit", "Team", "Team Business Unit");
             else
                 ConfigureGrid(dgvTeam, "Member");
-
-            ClearDetail();
-            PopulateList();
         }
 
         // ------------------------------------------------------------------ Message-bus handoff
@@ -286,10 +334,11 @@ namespace UserTeamRoleInspector
         {
             if (_mode == PickerMode.Users)
             {
-                Run(SessionJob.Load, "Loading users...", service => service.RetrieveUsers(), users =>
+                Run(SessionJob.Load, "users", service => service.RetrieveUsers(), users =>
                 {
                     _allUsers = users;
                     _loaded.Add(PickerMode.Users);
+                    _changedTo = null;
                     PopulateList();
                 });
             }
@@ -297,26 +346,36 @@ namespace UserTeamRoleInspector
             {
                 var ignoreAgentTeams = chkIgnoreAgentTeams.Checked;
                 var ignoreAccessTeams = chkIgnoreAccessTeams.Checked;
-                Run(SessionJob.Load, "Loading teams...", service => service.RetrieveTeams(ignoreAgentTeams, ignoreAccessTeams), teams =>
+                Run(SessionJob.Load, "teams", service => service.RetrieveTeams(ignoreAgentTeams, ignoreAccessTeams), teams =>
                 {
                     _allTeams = teams;
                     _loaded.Add(PickerMode.Teams);
+                    _changedTo = null;
                     PopulateList();
                 });
             }
         }
 
-        private void LoadAssignments(UserItem user) =>
-            Run(SessionJob.Detail, $"Loading roles for {user.Name}...", service => service.GetAssignments(user.Id), PopulateDetail);
+        private void LoadAssignments(UserItem user)
+        {
+            if (!_session.MayStart(SessionJob.Detail)) return;
+            ShowHeader(user.Name, user.BusinessUnitName, user.IsDisabled, "Reading roles...");
+            Run(SessionJob.Detail, $"roles of {user.Name}", service => service.GetAssignments(user.Id), PopulateDetail);
+        }
 
-        private void LoadTeamDetail(TeamItem team) =>
-            Run(SessionJob.Detail, $"Loading roles for {team.Name}...", service => service.GetTeamDetail(team.Id), PopulateTeamDetail);
+        private void LoadTeamDetail(TeamItem team)
+        {
+            if (!_session.MayStart(SessionJob.Detail)) return;
+            ShowHeader(team.Name, team.BusinessUnitName, false, "Reading roles and members...");
+            Run(SessionJob.Detail, $"roles of {team.Name}", service => service.GetTeamDetail(team.Id), PopulateTeamDetail);
+        }
 
         /// <summary>
         /// Every read goes through here. <paramref name="show"/> only runs if the connection is still
-        /// the same and, for a detail, nothing newer was started.
+        /// the same and, for a detail, nothing newer was started. <paramref name="what"/> is what is
+        /// read, for the messages.
         /// </summary>
-        private void Run<T>(SessionJob job, string message, Func<TeamRoleInspectionService, T> read, Action<T> show)
+        private void Run<T>(SessionJob job, string what, Func<TeamRoleInspectionService, T> read, Action<T> show)
         {
             if (!_session.MayStart(job))
             {
@@ -332,11 +391,12 @@ namespace UserTeamRoleInspector
             if (_session.Job == SessionJob.Detail && job == SessionJob.Load) Deselect();
             _session.TryStart(job, out var ticket);
             var mode = _mode;
+            var environment = string.IsNullOrEmpty(ConnectionDetail?.ConnectionName) ? "" : " from " + ConnectionDetail.ConnectionName;
             if (job == SessionJob.Load) SetLocked(true);
 
             WorkAsync(new WorkAsyncInfo
             {
-                Message = message,
+                Message = $"Loading {what}{environment}...",
                 Work = (worker, args) => args.Result = read(service),
                 PostWorkCallBack = args =>
                 {
@@ -353,10 +413,14 @@ namespace UserTeamRoleInspector
                     else if (!switched)
                     {
                         // Deselecting lets a click on the same row try again.
-                        if (job == SessionJob.Detail) Deselect();
+                        if (job == SessionJob.Detail)
+                        {
+                            Deselect();
+                            cardList.SetRows(new[] { CardRow.Note($"The {what} could not be read. Select the row again to retry.") });
+                        }
                         // Another list failing says nothing about the one the handoff needs.
                         else if (_pendingHandoff != null && ModeFor(_pendingHandoff) == mode) _pendingHandoff = null;
-                        MessageBox.Show(this, args.Error.Message, "Load failed",
+                        MessageBox.Show(this, $"The {what} could not be loaded{environment}.\r\n\r\n{args.Error.Message}", "Load failed",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
 
@@ -379,6 +443,7 @@ namespace UserTeamRoleInspector
         {
             toolStrip.Enabled = !locked;
             mainLayout.Enabled = !locked;
+            UpdateStatus();
         }
 
         private void Deselect()
@@ -478,80 +543,86 @@ namespace UserTeamRoleInspector
                 u.BusinessUnitName,
                 u.DirectCount.ToString(),
                 u.TeamCount.ToString()
-            });
+            }) { ToolTipText = $"{name}\r\n{u.BusinessUnitName}" };
         }
 
         private static ListViewItem TeamRow(TeamItem t) =>
-            new ListViewItem(new[] { t.Name, t.BusinessUnitName, t.TeamType, t.RoleCount.ToString(), t.MemberCount.ToString() });
+            new ListViewItem(new[] { t.Name, t.BusinessUnitName, t.TeamType, t.RoleCount.ToString(), t.MemberCount.ToString() })
+            {
+                ToolTipText = $"{t.Name}\r\n{t.BusinessUnitName}\r\n{t.TeamType}"
+            };
 
         /// <summary>For when no row is selected. A detail still being read would belong to none.</summary>
         private void ClearDetail()
         {
             _session.CancelDetail();
-            dgvDirect.Rows.Clear();
-            dgvTeam.Rows.Clear();
             var isUsers = _mode == PickerMode.Users;
-            cardList.SetRows(new[]
-            {
-                CardRow.Note(isUsers
+            if (_loaded.Contains(_mode))
+                ShowHeader(isUsers ? "Select a user" : "Select a team", "", false, isUsers
                     ? "Select a user to see the roles they hold."
-                    : "Select a team to see its roles and members.")
-            });
-
-            lblName.Text = isUsers ? "Select a user" : "Select a team";
-            lblBusinessUnit.Text = "";
-            lblDisabledBadge.Visible = false;
-            lblDirectTile.Text = isUsers ? "Direct\n—" : "Roles\n—";
-            lblTeamTile.Text = isUsers ? "Team-Derived\n—" : "Members\n—";
+                    : "Select a team to see its roles and members.");
+            else
+                ShowHeader(isUsers ? "No users loaded" : "No teams loaded", "", false, isUsers
+                    ? "Shows the security roles a user holds, directly and through teams."
+                    : "Shows the security roles a team holds, and its members.");
 
             UpdateStatus();
         }
 
-        private void PopulateDetail(UserRoleInspectionResult result)
+        /// <summary>
+        /// The header without counts and without rows, as long as there is nothing read to count. A zero
+        /// would say that somebody has no roles.
+        /// </summary>
+        private void ShowHeader(string name, string businessUnit, bool isDisabled, string note)
         {
             dgvDirect.Rows.Clear();
             dgvTeam.Rows.Clear();
+            cardList.SetRows(new[] { CardRow.Note(note) });
+            cardList.AccessibleName = name;
 
-            lblName.Text = result.UserName;
-            lblBusinessUnit.Text = result.HomeBusinessUnitName;
-            lblDisabledBadge.Visible = result.IsDisabled;
+            lblName.Text = name;
+            lblBusinessUnit.Text = string.IsNullOrEmpty(businessUnit) ? "" : "Business unit: " + businessUnit;
+            lblDisabledBadge.Visible = isDisabled;
+            lblDirectTile.Visible = false;
+            lblTeamTile.Visible = false;
+        }
+
+        private void ShowCounts(string own, string derived)
+        {
+            lblDirectTile.Text = own;
+            lblTeamTile.Text = derived;
+            lblDirectTile.Visible = true;
+            lblTeamTile.Visible = true;
+        }
+
+        private void PopulateDetail(UserRoleInspectionResult result)
+        {
+            ShowHeader(result.UserName, result.HomeBusinessUnitName, result.IsDisabled, "");
 
             var direct = result.Assignments.Where(a => a.Source == AssignmentSource.Direct).ToList();
             var team = result.Assignments.Where(a => a.Source == AssignmentSource.Team).ToList();
 
-            lblDirectTile.Text = $"Direct\n{direct.Count}";
-            lblTeamTile.Text = $"Team-Derived\n{team.Count}";
+            ShowCounts($"Direct: {direct.Count}", $"Through teams: {team.Count}");
 
             foreach (var a in direct)
                 dgvDirect.Rows.Add(a.RoleName, a.RoleBusinessUnitName);
             foreach (var a in team)
                 dgvTeam.Rows.Add(a.RoleName, a.RoleBusinessUnitName, a.SourceTeamName, a.TeamBusinessUnitName);
 
-            PopulateCards(result, direct, team);
-
-            UpdateStatus();
+            cardList.SetRows(CardRows.ForUser(result));
         }
 
         private void PopulateTeamDetail(TeamDetailResult result)
         {
-            dgvDirect.Rows.Clear();
-            dgvTeam.Rows.Clear();
-
-            lblName.Text = result.TeamName;
-            lblBusinessUnit.Text = result.BusinessUnitName;
-            lblDisabledBadge.Visible = false;
-
-            lblDirectTile.Text = $"Roles\n{result.Roles.Count}";
-            lblTeamTile.Text = $"Members\n{result.Members.Count}";
+            ShowHeader(result.TeamName, result.BusinessUnitName, false, "");
+            ShowCounts($"Roles: {result.Roles.Count}", $"Members: {result.Members.Count}");
 
             foreach (var r in result.Roles)
                 dgvDirect.Rows.Add(r.RoleName, r.RoleBusinessUnitName);
             foreach (var m in result.Members)
                 dgvTeam.Rows.Add(m.IsDisabled ? $"{m.Name}  (disabled)" : m.Name);
 
-            PopulateTeamCards(result);
-
-            UpdateStatus();
+            cardList.SetRows(CardRows.ForTeam(result));
         }
 
         private static void Grid_ColumnHeaderMouseClick(object sender, DataGridViewCellMouseEventArgs e)
@@ -573,118 +644,33 @@ namespace UserTeamRoleInspector
                 : SortOrder.Descending;
         }
 
-        // Card rows for user mode: a band per source (Direct, then one per team), each carrying
-        // its assignment count, and one entry per *role name* with that role's business units as
-        // pills. A role scoped to three BUs is one row with three pills, not three rows.
-        private void PopulateCards(UserRoleInspectionResult result, List<Assignment> direct, List<Assignment> team)
-        {
-            var rows = new List<CardRow>();
-
-            rows.Add(CardRow.Section("DIRECT ROLES", "systemuserroles", direct.Count, CardAccent.Own));
-            if (direct.Count == 0)
-                rows.Add(CardRow.Note("No roles assigned directly to this user."));
-            else
-                AddRoleEntries(rows, direct.Select(a => (a.RoleName, a.RoleBusinessUnitName)), result.HomeBusinessUnitName);
-
-            var teamGroups = team
-                .GroupBy(a => (a.SourceTeamName, a.TeamBusinessUnitName))
-                .ToList();
-
-            if (teamGroups.Count == 0)
-            {
-                rows.Add(CardRow.Section("TEAM-DERIVED ROLES", "teamroles", 0, CardAccent.Derived));
-                rows.Add(CardRow.Note("This user is not a member of any team that holds roles."));
-            }
-
-            foreach (var teamGroup in teamGroups)
-            {
-                rows.Add(CardRow.Section(
-                    "TEAM · " + teamGroup.Key.SourceTeamName,
-                    "BU: " + teamGroup.Key.TeamBusinessUnitName,
-                    teamGroup.Count(),
-                    CardAccent.Derived));
-                AddRoleEntries(rows, teamGroup.Select(a => (a.RoleName, a.RoleBusinessUnitName)), result.HomeBusinessUnitName);
-            }
-
-            cardList.SetRows(rows);
-        }
-
-        // Team mode gets the same two-band treatment: the team's own roles, then its members.
-        // Members carry no business unit of their own here - only a badge when the user is disabled.
-        private void PopulateTeamCards(TeamDetailResult result)
-        {
-            var rows = new List<CardRow>();
-
-            rows.Add(CardRow.Section("TEAM ROLES", "teamroles", result.Roles.Count, CardAccent.Own));
-            if (result.Roles.Count == 0)
-                rows.Add(CardRow.Note("No roles are associated with this team."));
-            else
-                AddRoleEntries(rows, result.Roles.Select(r => (r.RoleName, r.RoleBusinessUnitName)), result.BusinessUnitName);
-
-            rows.Add(CardRow.Section("TEAM MEMBERS", "teammembership", result.Members.Count, CardAccent.Derived));
-            if (result.Members.Count == 0)
-            {
-                rows.Add(CardRow.Note("This team has no members."));
-            }
-            else
-            {
-                var alternate = false;
-                foreach (var member in result.Members)
-                {
-                    var pills = member.IsDisabled
-                        ? new[] { new CardPill("disabled", CardPillStyle.Alert) }
-                        : new CardPill[0];
-                    var row = CardRow.Entry(member.Name, pills);
-                    row.Alternate = alternate;
-                    rows.Add(row);
-                    alternate = !alternate;
-                }
-            }
-
-            cardList.SetRows(rows);
-        }
-
-        // One entry per distinct role name, its business units merged into pills. The pill for the
-        // selected record's own business unit is tinted, so "scoped to my own BU" reads at a glance
-        // against the matrix model's cross-BU grants.
-        private static void AddRoleEntries(
-            List<CardRow> rows,
-            IEnumerable<(string RoleName, string BusinessUnitName)> roles,
-            string homeBusinessUnit)
-        {
-            var alternate = false;
-            foreach (var group in roles.GroupBy(r => r.RoleName, StringComparer.OrdinalIgnoreCase))
-            {
-                var pills = group
-                    .Select(r => r.BusinessUnitName)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .OrderBy(bu => bu, StringComparer.OrdinalIgnoreCase)
-                    .Select(bu => new CardPill(
-                        bu,
-                        string.Equals(bu, homeBusinessUnit, StringComparison.OrdinalIgnoreCase)
-                            ? CardPillStyle.Home
-                            : CardPillStyle.Neutral))
-                    .ToList();
-
-                var row = CardRow.Entry(group.Key, pills);
-                row.Alternate = alternate;
-                rows.Add(row);
-                alternate = !alternate;
-            }
-        }
-
+        /// <summary>
+        /// Says how many rows are shown, or why there are none. The same sentence stands in the empty list.
+        /// The numbers of the selected record are only in its header, and only once they were read.
+        /// </summary>
         private void UpdateStatus()
         {
-            if (_mode == PickerMode.Users)
-            {
-                lblStatus.Text = $"Users: {lbUsers.Items.Count} shown ({_allUsers.Count} total)   |   " +
-                                 $"Direct: {dgvDirect.Rows.Count}   Team-Derived: {dgvTeam.Rows.Count}";
-            }
-            else
-            {
-                lblStatus.Text = $"Teams: {lbUsers.Items.Count} shown ({_allTeams.Count} total)   |   " +
-                                 $"Roles: {dgvDirect.Rows.Count}   Members: {dgvTeam.Rows.Count}";
-            }
+            var isUsers = _mode == PickerMode.Users;
+            var total = isUsers ? _allUsers.Count : _allTeams.Count;
+            var empty = lbUsers.Items.Count > 0 || _session.Job == SessionJob.Load ? "" : WhyEmpty();
+
+            lblEmpty.Text = empty;
+            lblEmpty.Visible = empty.Length > 0;
+            lbUsers.AccessibleDescription = empty;
+            lblStatus.Text = !_loaded.Contains(_mode) ? empty
+                : $"{(isUsers ? "Users" : "Teams")}: {lbUsers.Items.Count} shown ({total} total)" + (empty.Length > 0 ? "   |   " + empty : "");
+        }
+
+        private string WhyEmpty()
+        {
+            var isUsers = _mode == PickerMode.Users;
+            if (!_loaded.Contains(_mode))
+                return (_changedTo == null ? "" : $"The connection changed to {_changedTo}. ") + $"Click \"{tsbLoad.Text}\".";
+            if (!string.IsNullOrWhiteSpace(txtUserFilter.Text))
+                return $"No {(isUsers ? "user" : "team")} matches the search.";
+            if (isUsers && _allUsers.Count > 0)
+                return "All users are disabled, and disabled users are hidden.";
+            return isUsers ? "No users found." : "No teams found. Some kinds of teams are ignored, see the checkboxes above.";
         }
 
         private int SelectedListViewIndex => lbUsers.SelectedIndices.Count > 0 ? lbUsers.SelectedIndices[0] : -1;

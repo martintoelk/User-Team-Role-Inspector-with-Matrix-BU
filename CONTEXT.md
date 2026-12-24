@@ -21,8 +21,8 @@ _Avoid_: Personal role, own role.
 A security role the user effectively holds because it's associated (via `teamroles`) to a
 team the user is a member of (via `teammembership`). Carries the source team as part of its
 identity, not just the role.
-_Avoid_: Inherited role, indirect role (use "Team-Derived" as the canonical term; "indirect"
-is fine in prose but the code/UI should say "Team-Derived").
+_Avoid_: Inherited role, indirect role. "Team-Derived" is the term in code and docs; on screen it
+says "Through teams", the same words as in the Power Platform ToolBox version.
 
 **Assignment**:
 The umbrella term for a row in the inspector's results: either a Direct Assignment or a

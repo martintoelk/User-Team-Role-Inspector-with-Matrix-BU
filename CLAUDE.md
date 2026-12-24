@@ -20,6 +20,17 @@ leaves the tool usable, and a switched connection only raises `ConnectionUpdated
   method again by name, so a lambda or an overload throws. `ExecuteMethodTests` checks this.
 - `ToolSession.cs` is the same file, apart from its namespace, in all three XrmToolBox role tools.
 
+## What the UI promises
+
+- Never a count that wasn't read: before a load, after a switch, while reading and after a failed
+  read the header has no numbers (`ShowHeader` hides them, `ShowCounts` brings them back). In a
+  permissions tool, a zero is a claim.
+- An empty list says why, in the list and in the status bar (`WhyEmpty`).
+- `CardListView` paints itself, so whatever it shows must also reach `CardRow.Spoken`, which its
+  accessible rows read out, and must look right with `_highContrast` on.
+- Meaning is never only a color: the own business unit says "(own)".
+- The empty-list label sits next to the ListView, not in it; a ListView paints over its children.
+
 ## Inter-tool handoff
 
 `UserTeamRoleInspectorControl` implements XrmToolBox's `IMessageBusHost` so "Modernized BU Security

@@ -25,31 +25,41 @@ plugin.
 - **Load / Refresh Users** loads the user list; a text filter above it narrows by name or
   Business Unit, and a **Hide disabled users** checkbox (checked by default) excludes disabled
   users from the list. Both persist across reloads. Each row shows the user's **Business Unit**
-  alongside separate `Direct Assignments` and `Team-Derived Assignments` count columns.
-- Selecting a user loads their detail card: name, **Business Unit**, a **DISABLED** badge for
-  disabled users, and Direct / Team-Derived stat tiles.
+  alongside separate **Direct** and **Through teams** role counts.
+- Selecting a user loads their detail: name, **Business Unit**, a **DISABLED** badge for disabled
+  users, and how many roles they hold directly and through teams. The counts only show once they
+  were read, so a missing number never looks like "no roles".
 - **Grid | Cards** toggle switches how the results are shown — switching never re-queries
   Dataverse, it just re-renders what's already loaded:
-  - **Grid** (two stacked grids): **Direct Assignments** (Role, Role Business Unit) and
-    **Team-Derived Assignments** (Role, Role Business Unit, Team, Team Business Unit).
-  - **Cards** (default view on load): a **Direct Roles** band, then one band per source team,
+  - **Grid** (two stacked grids): **Direct roles** (Role, Role Business Unit) and
+    **Roles through teams** (Role, Role Business Unit, Team, Team Business Unit).
+  - **Cards** (default view on load): a **Direct roles** band, then one band per source team,
     each with its assignment count. Every role is a single row carrying its Business Units as
     pills — a role held in three Business Units is one row with three pills, not three rows —
-    and the pill for the user's own Business Unit is tinted.
+    and the user's own Business Unit is marked **(own)**.
 
 ### Team mode
 
 - **Load / Refresh Teams** loads the team list; the same text filter narrows by name or
-  Business Unit. **Ignore Agent Teams** and **Ignore Access Team** are checked by default;
+  Business Unit. **Ignore Agent Teams** and **Ignore Access Teams** are checked by default;
   agent teams whose description contains `power virtual agents` and Access teams are excluded
   independently. Changing either checkbox reloads the team list. Each row shows the team's
   **Business Unit**, its Team Type, and its Roles and Members counts.
-- Selecting a team loads its detail card: name, Business Unit, and Roles / Members stat tiles.
-- The same **Grid | Cards** toggle applies: **Grid** shows two stacked grids, **Team Roles**
-  (Role, Role Business Unit) and **Team Members** (Name, with a `(disabled)` suffix for
-  disabled members). **Cards** shows a **Team Roles** band — one row per role with its
-  Business Units as pills, the team's own Business Unit tinted — followed by a **Team
-  Members** band listing the member users, each disabled member carrying a `disabled` pill.
+- Selecting a team loads its detail: name, Business Unit, and how many roles and members it has.
+- The same **Grid | Cards** toggle applies: **Grid** shows two stacked grids, **Team roles**
+  (Role, Role Business Unit) and **Team members** (Name, with a `(disabled)` suffix for
+  disabled members). **Cards** shows a **Team roles** band — one row per role with its
+  Business Units as pills, the team's own marked **(own)** — followed by a **Team
+  members** band listing the member users, each disabled member carrying a `disabled` pill.
+
+### In both modes
+
+- The status bar always names the **environment** you are connected to. After switching to another
+  connection the lists are emptied and say so; nothing is loaded until you ask for it.
+- An empty list says why it is empty.
+- **Keyboard:** F5 loads, Tab reaches everything including the toolbar, and the arrow keys, Page
+  Up/Down, Home and End move through the cards row by row. Every card row is available to screen
+  readers, and the cards follow Windows contrast themes.
 
 ## Install
 
@@ -89,15 +99,15 @@ copying them can cause version conflicts. Restart XrmToolBox; the plugin appears
 3. Click **Load / Refresh Users** (or **Load / Refresh Teams**, if you switched modes).
 4. Optionally type in the filter box above the list to narrow by name or Business Unit. In
   User mode, disabled users are hidden by default; uncheck **Hide disabled users** to include
-  them. In Team mode, **Ignore Agent Teams** and **Ignore Access Team** are checked by default;
+  them. In Team mode, **Ignore Agent Teams** and **Ignore Access Teams** are checked by default;
   uncheck either one to include that team category while preserving the other filter.
-5. Select a user or team — its detail card and results load automatically.
-6. In User mode, read the detail card: name, Business Unit, a **DISABLED** badge if the user
-   is disabled, and the Direct / Team-Derived stat tiles. Toggle **Grid | Cards** to switch how
+5. Select a user or team — its detail and results load automatically.
+6. In User mode, read the header: name, Business Unit, a **DISABLED** badge if the user
+   is disabled, and the counts of direct roles and roles through teams. Toggle **Grid | Cards** to switch how
    the results are shown; both reflect the same underlying data, so switching is instant and
    never re-queries Dataverse.
-7. In Team mode, read the detail card: name, Business Unit, and the Roles / Members stat
-   tiles, with the team's roles and its member users below — as banded cards or as two grids,
+7. In Team mode, read the header: name, Business Unit, and the counts of roles and
+   members, with the team's roles and its member users below — as banded cards or as two grids,
    whichever the toggle is set to.
 
 ### Opened from the Role Assigner
@@ -119,7 +129,7 @@ See `CONTEXT.md` for the full glossary; the short version:
 | Term | Meaning |
 |------|---------|
 | Direct Assignment | A role associated straight to the user (`systemuserroles`) |
-| Team-Derived Assignment | A role the user holds via a team they're a member of (`teammembership` + `teamroles`); carries the source team as part of its identity |
+| Team-Derived Assignment ("Through teams" on screen) | A role the user holds via a team they're a member of (`teammembership` + `teamroles`); carries the source team as part of its identity |
 | Role Business Unit | The business unit that owns that specific role instance |
 | Team Business Unit | The business unit the source team belongs to |
 | User Home Business Unit | The business unit the selected user belongs to |
@@ -134,12 +144,14 @@ See `CONTEXT.md` for the full glossary; the short version:
 | `UserTeamRoleInspector.Core/TeamRoleInspectionService.cs` | Query/aggregation logic (direct + team-derived roles for User mode, team roles + members for Team mode), depends only on `IOrganizationService` |
 | `UserTeamRoleInspector.Core/Models.cs` | `UserItem`, `Assignment`, `UserRoleInspectionResult`, `AssignmentSource`, `TeamItem`, `TeamRoleItem`, `TeamMemberItem`, `TeamDetailResult` |
 | `UserTeamRoleInspector.Core/ToolSession.cs` | State machine: which connection the rows belong to and which read may run or be shown |
+| `UserTeamRoleInspector.Core/CardRows.cs` | What the card view shows and what a screen reader says for each row; keyboard movement between rows |
 | `UserTeamRoleInspector.Core/RoleHandoff.cs` | Reader for the payload the Role Assigner hands over the message bus |
 | `UserTeamRoleInspector.Core/UserTeamRoleInspector.Core.csproj` | Class library (net48), no WinForms/XTB dependency |
 | `UserTeamRoleInspector/Plugin.cs` | XrmToolBox export/metadata (the plugin factory) |
 | `UserTeamRoleInspector/UserTeamRoleInspectorControl.cs` | UI wiring, threading (`WorkAsync`), User/Team mode switch, calls into Core |
 | `UserTeamRoleInspector/UserTeamRoleInspectorControl.Designer.cs` | WinForms UI (master-detail layout, User/Team and Grid/Cards toggles) |
 | `UserTeamRoleInspector/CardListView.cs` | Self-drawn, self-scrolling card list: section bands with counts, one row per role, Business Units as pills |
+| `UserTeamRoleInspector/PillButton.cs` | One half of the Users/Teams and Grid/Cards toggles |
 | `UserTeamRoleInspector/UserTeamRoleInspector.csproj` | SDK-style project (net48, WinForms), references Core |
 
 ## License

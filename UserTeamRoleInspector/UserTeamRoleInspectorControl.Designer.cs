@@ -14,8 +14,8 @@ namespace UserTeamRoleInspector
         private TableLayoutPanel mainLayout;
 
         private Panel pickerModePill;
-        private Button btnPillModeUsers;
-        private Button btnPillModeTeams;
+        private PillButton btnPillModeUsers;
+        private PillButton btnPillModeTeams;
 
         private Label lblUsers;
         private TextBox txtUserFilter;
@@ -23,8 +23,9 @@ namespace UserTeamRoleInspector
         private CheckBox chkIgnoreAgentTeams;
         private CheckBox chkIgnoreAccessTeams;
         private ListView lbUsers;
+        private Label lblEmpty;
 
-        private FlowLayoutPanel detailCard;
+        private Panel detailCard;
         private Label lblName;
         private Label lblBusinessUnit;
         private Label lblDisabledBadge;
@@ -32,8 +33,8 @@ namespace UserTeamRoleInspector
         private Label lblTeamTile;
 
         private Panel viewTogglePill;
-        private Button btnPillGrid;
-        private Button btnPillCards;
+        private PillButton btnPillGrid;
+        private PillButton btnPillCards;
 
         private SplitContainer gridsSplit;
         private Label lblDirectHeader;
@@ -44,6 +45,7 @@ namespace UserTeamRoleInspector
 
         private StatusStrip statusStrip;
         private ToolStripStatusLabel lblStatus;
+        private ToolStripStatusLabel lblEnvironment;
 
         private void InitializeComponent()
         {
@@ -53,8 +55,8 @@ namespace UserTeamRoleInspector
             this.mainLayout = new TableLayoutPanel();
 
             this.pickerModePill = new Panel();
-            this.btnPillModeUsers = new Button();
-            this.btnPillModeTeams = new Button();
+            this.btnPillModeUsers = new PillButton();
+            this.btnPillModeTeams = new PillButton();
 
             this.lblUsers = new Label();
             this.txtUserFilter = new TextBox();
@@ -62,17 +64,18 @@ namespace UserTeamRoleInspector
             this.chkIgnoreAgentTeams = new CheckBox();
             this.chkIgnoreAccessTeams = new CheckBox();
             this.lbUsers = new ListView();
+            this.lblEmpty = new Label();
 
-            this.detailCard = new FlowLayoutPanel();
+            this.detailCard = new Panel();
             this.lblName = new Label();
             this.lblBusinessUnit = new Label();
             this.lblDisabledBadge = new Label();
-            this.lblDirectTile = StatTile(Color.FromArgb(225, 235, 250));
-            this.lblTeamTile = StatTile(Color.FromArgb(235, 245, 230));
+            this.lblDirectTile = CountLabel();
+            this.lblTeamTile = CountLabel();
 
             this.viewTogglePill = new Panel();
-            this.btnPillGrid = new Button();
-            this.btnPillCards = new Button();
+            this.btnPillGrid = new PillButton();
+            this.btnPillCards = new PillButton();
 
             this.gridsSplit = new SplitContainer();
             this.lblDirectHeader = new Label();
@@ -83,6 +86,7 @@ namespace UserTeamRoleInspector
 
             this.statusStrip = new StatusStrip();
             this.lblStatus = new ToolStripStatusLabel();
+            this.lblEnvironment = new ToolStripStatusLabel();
 
             ((System.ComponentModel.ISupportInitialize)(this.dgvDirect)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.dgvTeam)).BeginInit();
@@ -98,40 +102,35 @@ namespace UserTeamRoleInspector
             this.toolStrip.Items.AddRange(new ToolStripItem[] { this.tsbLoad });
             this.toolStrip.Location = new System.Drawing.Point(0, 0);
             this.toolStrip.GripStyle = ToolStripGripStyle.Hidden;
+            this.toolStrip.TabStop = true;
+            this.toolStrip.TabIndex = 0;
 
             // ---- Main 2-pane layout: master list | detail + results ----
             // Percent-sized columns keep both panes responsive as the XrmToolBox host is resized.
             this.mainLayout.Dock = DockStyle.Fill;
             this.mainLayout.ColumnCount = 2;
             this.mainLayout.RowCount = 1;
-            this.mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
-            this.mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
+            this.mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44F));
+            this.mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56F));
             this.mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             this.mainLayout.GrowStyle = TableLayoutPanelGrowStyle.FixedSize;
+            this.mainLayout.TabIndex = 1;
 
             // Left: master list
             // ---- Users|Teams segmented toggle, above the master list ----
             this.pickerModePill.Location = new Point(2, 4);
             this.pickerModePill.Size = new Size(160, 26);
-            this.pickerModePill.BackColor = Color.FromArgb(230, 230, 230);
 
-            this.btnPillModeUsers.Text = "Users";
-            this.btnPillModeUsers.Size = new Size(80, 26);
-            this.btnPillModeUsers.FlatStyle = FlatStyle.Flat;
-            this.btnPillModeUsers.FlatAppearance.BorderSize = 0;
+            ConfigurePill(this.btnPillModeUsers, "Users", new Rectangle(0, 0, 80, 26));
             this.btnPillModeUsers.Click += new System.EventHandler(this.btnPillModeUsers_Click);
 
-            this.btnPillModeTeams.Text = "Teams";
-            this.btnPillModeTeams.Size = new Size(80, 26);
-            this.btnPillModeTeams.Left = 80;
-            this.btnPillModeTeams.FlatStyle = FlatStyle.Flat;
-            this.btnPillModeTeams.FlatAppearance.BorderSize = 0;
+            ConfigurePill(this.btnPillModeTeams, "Teams", new Rectangle(80, 0, 80, 26));
             this.btnPillModeTeams.Click += new System.EventHandler(this.btnPillModeTeams_Click);
 
             this.pickerModePill.Controls.Add(this.btnPillModeUsers);
             this.pickerModePill.Controls.Add(this.btnPillModeTeams);
 
-            var modeHost = new Panel { Dock = DockStyle.Top, Height = 34 };
+            var modeHost = new Panel { Dock = DockStyle.Top, Height = 34, TabIndex = 0 };
             modeHost.Controls.Add(this.pickerModePill);
 
             this.lblUsers.Text = "Users";
@@ -143,12 +142,14 @@ namespace UserTeamRoleInspector
             this.txtUserFilter.BorderStyle = BorderStyle.None;
             this.txtUserFilter.TextChanged += new System.EventHandler(this.txtUserFilter_TextChanged);
             var userFilterBox = CreateSearchBox(this.txtUserFilter);
+            userFilterBox.TabIndex = 1;
 
             this.chkHideDisabled.Text = "Hide disabled users";
             this.chkHideDisabled.Dock = DockStyle.Top;
             this.chkHideDisabled.AutoSize = true;
             this.chkHideDisabled.Padding = new Padding(2, 4, 0, 4);
             this.chkHideDisabled.Checked = true;
+            this.chkHideDisabled.TabIndex = 2;
             this.chkHideDisabled.CheckedChanged += new System.EventHandler(this.chkHideDisabled_CheckedChanged);
 
             this.chkIgnoreAgentTeams.Text = "Ignore Agent Teams";
@@ -156,14 +157,16 @@ namespace UserTeamRoleInspector
             this.chkIgnoreAgentTeams.AutoSize = true;
             this.chkIgnoreAgentTeams.Padding = new Padding(2, 4, 0, 4);
             this.chkIgnoreAgentTeams.Checked = true;
+            this.chkIgnoreAgentTeams.TabIndex = 4;
             this.chkIgnoreAgentTeams.Visible = false;
             this.chkIgnoreAgentTeams.CheckedChanged += new System.EventHandler(this.chkIgnoreAgentTeams_CheckedChanged);
 
-            this.chkIgnoreAccessTeams.Text = "Ignore Access Team";
+            this.chkIgnoreAccessTeams.Text = "Ignore Access Teams";
             this.chkIgnoreAccessTeams.Dock = DockStyle.Top;
             this.chkIgnoreAccessTeams.AutoSize = true;
             this.chkIgnoreAccessTeams.Padding = new Padding(2, 4, 0, 4);
             this.chkIgnoreAccessTeams.Checked = true;
+            this.chkIgnoreAccessTeams.TabIndex = 3;
             this.chkIgnoreAccessTeams.Visible = false;
             this.chkIgnoreAccessTeams.CheckedChanged += new System.EventHandler(this.chkIgnoreAccessTeams_CheckedChanged);
 
@@ -175,12 +178,25 @@ namespace UserTeamRoleInspector
             this.lbUsers.MultiSelect = false;
             this.lbUsers.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             this.lbUsers.Font = new Font("Segoe UI", 10f);
-            ConfigureListView(this.lbUsers, "Full Name", "Business Unit", "Direct Assignments", "Team-Derived Assignments");
+            this.lbUsers.ShowItemToolTips = true;
             this.lbUsers.SelectedIndexChanged += new System.EventHandler(this.lbUsers_SelectedIndexChanged);
+            this.lbUsers.SizeChanged += (s, e) => SizeListColumns();
 
-            var listPanel = new Panel { Dock = DockStyle.Fill };
+            // Says inside the empty list why it is empty. The status bar says it too, for screen readers.
+            var listHost = new Panel { Dock = DockStyle.Fill, TabIndex = 5 };
+            this.lblEmpty.Bounds = new Rectangle(3, 40, listHost.ClientSize.Width - 6, 60);
+            this.lblEmpty.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            this.lblEmpty.TextAlign = ContentAlignment.TopCenter;
+            this.lblEmpty.Padding = new Padding(8, 0, 8, 0);
+            this.lblEmpty.BackColor = SystemColors.Window;
+            this.lblEmpty.ForeColor = SystemColors.WindowText;
+            // In front of the list, next to it and not in it: a ListView paints over its own children.
+            listHost.Controls.Add(this.lblEmpty);
+            listHost.Controls.Add(this.lbUsers);
+
+            var listPanel = new Panel { Dock = DockStyle.Fill, TabIndex = 0 };
             // NOTE: add order = docked controls draw top-most last, so add Fill first, then the Top items.
-            listPanel.Controls.Add(this.lbUsers);
+            listPanel.Controls.Add(listHost);
             listPanel.Controls.Add(this.chkHideDisabled);
             listPanel.Controls.Add(this.chkIgnoreAgentTeams);
             listPanel.Controls.Add(this.chkIgnoreAccessTeams);
@@ -189,69 +205,62 @@ namespace UserTeamRoleInspector
             listPanel.Controls.Add(modeHost);
             this.mainLayout.Controls.Add(listPanel, 0, 0);
 
-            SetPillActive(this.btnPillModeUsers, this.btnPillModeTeams);
-
-            // Right: detail card + split results grids
+            // Right: detail header + split results grids
+            // Two rows, each with the part that may be shortened filling what the right side leaves.
+            // The view toggle and the counts so stay in place however long the names are.
             this.detailCard.Dock = DockStyle.Top;
             this.detailCard.Height = 78;
-            this.detailCard.BackColor = Color.FromArgb(250, 250, 250);
-            this.detailCard.Padding = new Padding(10);
+            this.detailCard.Padding = new Padding(10, 8, 10, 8);
+            this.detailCard.TabIndex = 0;
 
-            var nameCol = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Margin = new Padding(0, 0, 24, 0) };
-            var nameRow = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, AutoSize = true };
+            var nameRow = new Panel { Dock = DockStyle.Fill };
+            var factsRow = new Panel { Dock = DockStyle.Bottom, Height = 26 };
 
-            this.lblName.AutoSize = true;
+            this.lblName.Dock = DockStyle.Fill;
+            this.lblName.AutoEllipsis = true;
+            this.lblName.TextAlign = ContentAlignment.MiddleLeft;
             this.lblName.Font = new Font("Segoe UI Semibold", 12f, FontStyle.Bold);
             this.lblName.Text = "Select a user";
 
             this.lblDisabledBadge.AutoSize = true;
-            this.lblDisabledBadge.Padding = new Padding(8, 3, 8, 3);
-            this.lblDisabledBadge.BackColor = Color.FromArgb(250, 230, 230);
-            this.lblDisabledBadge.ForeColor = Color.FromArgb(160, 30, 30);
+            this.lblDisabledBadge.Dock = DockStyle.Right;
+            this.lblDisabledBadge.Padding = new Padding(8, 5, 8, 5);
             this.lblDisabledBadge.Text = "DISABLED";
             this.lblDisabledBadge.Visible = false;
-            this.lblDisabledBadge.Margin = new Padding(10, 4, 0, 0);
 
-            nameRow.Controls.Add(this.lblName);
-            nameRow.Controls.Add(this.lblDisabledBadge);
-
-            this.lblBusinessUnit.AutoSize = true;
-            this.lblBusinessUnit.ForeColor = Color.DimGray;
-
-            nameCol.Controls.Add(nameRow);
-            nameCol.Controls.Add(this.lblBusinessUnit);
-
-            this.detailCard.Controls.Add(nameCol);
-            this.detailCard.Controls.Add(this.lblDirectTile);
-            this.detailCard.Controls.Add(this.lblTeamTile);
+            this.lblBusinessUnit.Dock = DockStyle.Fill;
+            this.lblBusinessUnit.AutoEllipsis = true;
+            this.lblBusinessUnit.TextAlign = ContentAlignment.MiddleLeft;
 
             // ---- Grid|Cards segmented toggle, by the detail card / stat tiles ----
             this.viewTogglePill.Size = new Size(140, 28);
-            this.viewTogglePill.Margin = new Padding(24, 12, 0, 0);
-            this.viewTogglePill.BackColor = Color.FromArgb(230, 230, 230);
+            this.viewTogglePill.Dock = DockStyle.Right;
 
-            this.btnPillGrid.Text = "Grid";
-            this.btnPillGrid.Size = new Size(70, 28);
-            this.btnPillGrid.FlatStyle = FlatStyle.Flat;
-            this.btnPillGrid.FlatAppearance.BorderSize = 0;
+            ConfigurePill(this.btnPillGrid, "Grid", new Rectangle(0, 0, 70, 28));
             this.btnPillGrid.Click += new System.EventHandler(this.btnPillGrid_Click);
 
-            this.btnPillCards.Text = "Cards";
-            this.btnPillCards.Size = new Size(70, 28);
-            this.btnPillCards.Left = 70;
-            this.btnPillCards.FlatStyle = FlatStyle.Flat;
-            this.btnPillCards.FlatAppearance.BorderSize = 0;
+            ConfigurePill(this.btnPillCards, "Cards", new Rectangle(70, 0, 70, 28));
             this.btnPillCards.Click += new System.EventHandler(this.btnPillCards_Click);
 
             this.viewTogglePill.Controls.Add(this.btnPillGrid);
             this.viewTogglePill.Controls.Add(this.btnPillCards);
-            this.detailCard.Controls.Add(this.viewTogglePill);
+
+            // Add order again: Fill first, then from the inner to the outer docked control.
+            nameRow.Controls.Add(this.lblName);
+            nameRow.Controls.Add(this.viewTogglePill);
+            factsRow.Controls.Add(this.lblBusinessUnit);
+            factsRow.Controls.Add(this.lblDisabledBadge);
+            factsRow.Controls.Add(this.lblDirectTile);
+            factsRow.Controls.Add(this.lblTeamTile);
+            this.detailCard.Controls.Add(nameRow);
+            this.detailCard.Controls.Add(factsRow);
 
             this.gridsSplit.Dock = DockStyle.Fill;
             this.gridsSplit.Orientation = Orientation.Horizontal;
             this.gridsSplit.SplitterDistance = 140;
+            this.gridsSplit.TabIndex = 2;
 
-            this.lblDirectHeader.Text = "Direct Assignments";
+            this.lblDirectHeader.Text = "Direct roles";
             this.lblDirectHeader.Dock = DockStyle.Top;
             this.lblDirectHeader.Height = 22;
             this.lblDirectHeader.Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold);
@@ -265,7 +274,7 @@ namespace UserTeamRoleInspector
             directPanel.Controls.Add(this.lblDirectHeader);
             this.gridsSplit.Panel1.Controls.Add(directPanel);
 
-            this.lblTeamHeader.Text = "Team-Derived Assignments";
+            this.lblTeamHeader.Text = "Roles through teams";
             this.lblTeamHeader.Dock = DockStyle.Top;
             this.lblTeamHeader.Height = 22;
             this.lblTeamHeader.Font = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold);
@@ -280,8 +289,9 @@ namespace UserTeamRoleInspector
             this.gridsSplit.Panel2.Controls.Add(teamPanel);
 
             this.cardList.Dock = DockStyle.Fill;
+            this.cardList.TabIndex = 1;
 
-            var detailPanel = new Panel { Dock = DockStyle.Fill };
+            var detailPanel = new Panel { Dock = DockStyle.Fill, TabIndex = 1 };
             detailPanel.Controls.Add(this.cardList);
             detailPanel.Controls.Add(this.gridsSplit);
             detailPanel.Controls.Add(this.detailCard);
@@ -291,13 +301,15 @@ namespace UserTeamRoleInspector
             // replaced spent a whole row per role just to name the role's business unit).
             this.gridsSplit.Visible = false;
             this.cardList.Visible = true;
-            SetPillActive(this.btnPillCards, this.btnPillGrid);
+            this.btnPillModeUsers.Checked = true;
+            this.btnPillCards.Checked = true;
 
             // ---- StatusStrip ----
-            this.lblStatus.Text = "Click \"Load / Refresh Users\" after connecting to an environment.";
             this.lblStatus.Spring = true;
             this.lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             this.statusStrip.Items.Add(this.lblStatus);
+            this.statusStrip.Items.Add(this.lblEnvironment);
+            this.statusStrip.ShowItemToolTips = true;
 
             // ---- Control ----
             this.Controls.Add(this.mainLayout);
@@ -305,6 +317,7 @@ namespace UserTeamRoleInspector
             this.Controls.Add(this.toolStrip);
             this.Name = "UserTeamRoleInspectorControl";
             this.Size = new System.Drawing.Size(820, 560);
+            ApplyColors();
 
             ((System.ComponentModel.ISupportInitialize)(this.dgvDirect)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.dgvTeam)).EndInit();
@@ -322,6 +335,7 @@ namespace UserTeamRoleInspector
             grid.RowHeadersVisible = false;
             grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             grid.MultiSelect = false;
+            grid.BackgroundColor = SystemColors.Window;
             grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             grid.ColumnHeaderMouseClick -= Grid_ColumnHeaderMouseClick;
             grid.ColumnHeaderMouseClick += Grid_ColumnHeaderMouseClick;
@@ -334,37 +348,70 @@ namespace UserTeamRoleInspector
             }
         }
 
-        // Fixed-width columns are re-added and sized by ConfigureListView; the last column stretches
-        // to fill the remaining width so it survives the split container being dragged wider.
-        internal static void ConfigureListView(ListView listView, params string[] columns)
+        /// <summary>
+        /// The first two columns are names and share the room that the others leave. If that is not
+        /// enough, the third gives way: the team type, which the tooltip has as well.
+        /// </summary>
+        private void ConfigureListView(params (string Header, int Width)[] columns)
         {
-            listView.Columns.Clear();
-            for (var i = 0; i < columns.Length; i++)
-            {
-                var isLast = i == columns.Length - 1;
-                listView.Columns.Add(columns[i], isLast ? -2 : 140);
-            }
+            this.lbUsers.Columns.Clear();
+            foreach (var (header, width) in columns)
+                this.lbUsers.Columns.Add(header, width).Tag = width;
+            SizeListColumns();
         }
 
-        private static readonly Color PillActiveColor = Color.FromArgb(0, 110, 190);
+        private const int MinNameWidth = 100;
+        private const int MinOtherWidth = 50;
 
-        private static void SetPillActive(Button active, Button inactive)
+        private void SizeListColumns()
         {
-            active.BackColor = PillActiveColor;
-            active.ForeColor = Color.White;
-            inactive.BackColor = SystemColors.Control;
-            inactive.ForeColor = SystemColors.ControlText;
+            var columns = this.lbUsers.Columns;
+            if (columns.Count < 3) return;
+
+            var room = this.lbUsers.Width - SystemInformation.VerticalScrollBarWidth - 4;
+            for (var i = 2; i < columns.Count; i++) room -= (int)columns[i].Tag;
+            var type = (int)columns[2].Tag;
+            var missing = Math.Min(Math.Max(0, 2 * MinNameWidth - room), Math.Max(0, type - MinOtherWidth));
+            columns[2].Width = type - missing;
+            room += missing;
+            columns[0].Width = Math.Max(MinNameWidth, Math.Min(room * 54 / 100, room - MinNameWidth));
+            columns[1].Width = Math.Max(MinNameWidth, room - columns[0].Width);
         }
 
-        private static Label StatTile(Color back) => new Label
+        private static void ConfigurePill(PillButton pill, string text, Rectangle bounds)
         {
-            AutoSize = false,
-            Size = new Size(120, 52),
-            BackColor = back,
-            TextAlign = ContentAlignment.MiddleCenter,
-            Font = new Font("Segoe UI", 9f),
-            Margin = new Padding(0, 0, 12, 0)
+            pill.Text = text;
+            pill.Bounds = bounds;
+        }
+
+        private static Label CountLabel() => new Label
+        {
+            AutoSize = true,
+            Dock = DockStyle.Right,
+            Padding = new Padding(8, 5, 8, 5),
+            Visible = false
         };
+
+        protected override void OnSystemColorsChanged(EventArgs e)
+        {
+            base.OnSystemColorsChanged(e);
+            ApplyColors();
+        }
+
+        // Fixed colors would put light text on a light tint in a dark contrast theme.
+        private void ApplyColors()
+        {
+            void Tint(Control control, Color back, Color ink)
+            {
+                control.BackColor = SystemInformation.HighContrast ? SystemColors.Control : back;
+                control.ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText : ink;
+            }
+            Tint(this.detailCard, Color.FromArgb(250, 250, 250), SystemColors.ControlText);
+            Tint(this.lblBusinessUnit, Color.Transparent, Color.FromArgb(85, 92, 105));
+            Tint(this.lblDisabledBadge, Color.FromArgb(250, 230, 230), Color.FromArgb(160, 30, 30));
+            Tint(this.lblDirectTile, Color.FromArgb(225, 235, 250), SystemColors.ControlText);
+            Tint(this.lblTeamTile, Color.FromArgb(235, 245, 230), SystemColors.ControlText);
+        }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
