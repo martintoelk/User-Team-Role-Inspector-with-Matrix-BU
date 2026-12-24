@@ -1,6 +1,6 @@
 # Modernized BU Security Role Inspector
 
-An XrmToolBox plugin (read-only) with three modes, switched with tabs above the master list:
+An XrmToolBox plugin (read-only) with three modes, switched with tabs above the list:
 
 - **User mode**: for a selected Dataverse user, reports every security role they effectively
   hold and where each one comes from: assigned straight to the user, or inherited through
@@ -47,7 +47,7 @@ Shown for context; distinct from any Role Business Unit or Team Business Unit in
 
 **Source**:
 Which path an Assignment came through: `Direct`, or `Team` (naming the specific team). Drives
-grouping in the card view and a column in the grid view.
+the groups of the answer.
 
 **Team Role** (Team mode):
 A security role associated straight to a team via `teamroles` - the same fact a Team-Derived
@@ -61,8 +61,13 @@ its **Inspect in Role Inspector** button to open this tool on a team or user. Th
 (`RoleHandoff`), not an object: the two tools are separately built assemblies that cannot name
 each other's types. The host cold-launches this tool if it isn't open, and delivers the message
 *immediately* after showing it — possibly before there is a connection or any loaded data — so a
-handoff is stashed and applied when it can be (`OpenHandoff`).
+handoff waits as the wanted record (`Desk.Wanted`) until it can be opened.
 _Avoid_: Deep link, integration message.
+
+**Answer**:
+Everything about the chosen user, team or role: one sentence, the facts below it, and groups that say where each row
+comes from. Every row can **turn the question around**: it opens the role, user or team it names.
+_Avoid_: Card, detail page.
 
 **Holder** (Role mode):
 A user who has the selected role, directly or as a member of a team that has it. A user with several

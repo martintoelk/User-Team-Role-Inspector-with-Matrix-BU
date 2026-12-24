@@ -5,17 +5,8 @@ using Xunit;
 
 namespace UserTeamRoleInspector.Core.Tests
 {
-    public class CardRowsTests
+    public class HierarchyRowsTests
     {
-        private static Assignment Role(string role, string businessUnit, string team = null, string teamBusinessUnit = null) => new Assignment
-        {
-            RoleName = role,
-            RoleBusinessUnitName = businessUnit,
-            Source = team == null ? AssignmentSource.Direct : AssignmentSource.Team,
-            SourceTeamName = team,
-            TeamBusinessUnitName = teamBusinessUnit
-        };
-
         private static readonly Guid Root = Guid.NewGuid(), Europe = Guid.NewGuid(), Hidden = Guid.NewGuid();
         private static readonly BusinessUnitItem[] Units =
         {
@@ -23,14 +14,14 @@ namespace UserTeamRoleInspector.Core.Tests
             new BusinessUnitItem { Id = Europe, Name = "Europe", Level = 2, ParentId = Root, IsDisabled = true }
         };
 
-        private static string[] Tree(IEnumerable<CardRow> rows) =>
+        private static string[] Tree(IEnumerable<HierarchyRow> rows) =>
             rows.Select(r => $"{r.Indent} {r.Title} [{string.Join("; ", r.Pills.Select(p => p.Text))}]").ToArray();
 
         [Fact]
         public void Hierarchy_MarksWhereTheUserSits_AndWhereTheirRolesApply()
         {
             Assignment Held(AssignmentSource source, Guid unit, string role) => new Assignment { Source = source, RoleBusinessUnitId = unit, RoleName = role };
-            var rows = CardRows.HierarchyForUser(Units, new UserRoleInspectionResult
+            var rows = HierarchyRows.ForUser(Units, new UserRoleInspectionResult
             {
                 HomeBusinessUnitId = Europe,
                 // "Sales" through two teams is one pill.
@@ -50,7 +41,7 @@ namespace UserTeamRoleInspector.Core.Tests
         public void Hierarchy_NamesOnlyTheFirstBusinessUnits_AndSaysWhatIsSpecial()
         {
             var units = Enumerable.Range(1, 9).Select(i => new BusinessUnitItem { Id = Guid.NewGuid(), Name = "U" + i, Level = i, ParentId = Hidden }).ToArray();
-            var rows = CardRows.HierarchyForTeam(units, new TeamDetailResult { BusinessUnitId = units[0].Id, Roles = units.Take(7).Select(u => new TeamRoleItem { RoleBusinessUnitId = u.Id, RoleName = "R" }).ToList() });
+            var rows = HierarchyRows.ForTeam(units, new TeamDetailResult { BusinessUnitId = units[0].Id, Roles = units.Take(7).Select(u => new TeamRoleItem { RoleBusinessUnitId = u.Id, RoleName = "R" }).ToList() });
 
             Assert.StartsWith("Roles belong to 7 of 9 business units: U1, U2, U3, U4, U5 and 2 more.", rows[0].Title);
             Assert.Equal("0 U1 [Parent not readable; Team's business unit; R]", Tree(rows)[1]);
@@ -60,7 +51,7 @@ namespace UserTeamRoleInspector.Core.Tests
         [Fact]
         public void Hierarchy_OfATeam_NamesTheBusinessUnitsItCanNotShow()
         {
-            var rows = CardRows.HierarchyForTeam(Units, new TeamDetailResult
+            var rows = HierarchyRows.ForTeam(Units, new TeamDetailResult
             {
                 BusinessUnitId = Hidden,
                 BusinessUnitName = "Secret",
@@ -73,72 +64,7 @@ namespace UserTeamRoleInspector.Core.Tests
         [Fact]
         public void Hierarchy_WithoutASelection_HasNoMarks()
         {
-            Assert.Equal(new[] { "0 Contoso []", "1 Europe [Disabled]" }, Tree(CardRows.Hierarchy(Units)));
-        }
-
-        private static List<CardRow> User(params Assignment[] assignments) =>
-            CardRows.ForUser(new UserRoleInspectionResult { HomeBusinessUnitName = "Europe", Assignments = assignments.ToList() });
-
-        [Fact]
-        public void ForUser_MergesTheBusinessUnitsOfARole_AndMarksTheOwnOneInWords()
-        {
-            var rows = User(Role("Reader", "Retail"), Role("Reader", "Europe"));
-
-            Assert.Equal(new[] { "Europe (own)", "Retail" }, rows[1].Pills.Select(p => p.Text));
-            Assert.Equal(new[] { CardPillStyle.Home, CardPillStyle.Neutral }, rows[1].Pills.Select(p => p.Style).ToArray());
-            Assert.Equal(2, rows[0].Count);
-        }
-
-        [Fact]
-        public void ForUser_EveryRowSaysInWordsWhatItShows()
-        {
-            var rows = User(Role("Reader", "Retail"), Role("Reader", "Europe"), Role("Editor", "Europe", "Sales", "Retail"));
-
-            Assert.Equal(new[]
-            {
-                "Direct roles, 2",
-                "Reader, direct, business units Europe (own), Retail",
-                "Through team Sales, Retail, 1",
-                "Editor, through team Sales, business unit Europe (own)"
-            }, rows.Take(4).Select(r => r.Spoken));
-            Assert.StartsWith("Roles from Microsoft Entra group teams", rows.Last().Spoken);
-        }
-
-        [Fact]
-        public void ForUser_KeepsTheSameRoleThroughTwoTeamsApart()
-        {
-            var rows = User(Role("Reader", "Europe", "A", "Europe"), Role("Reader", "Europe", "B", "Europe"));
-
-            Assert.Equal(2, rows.Count(r => r.Kind == CardRowKind.Entry));
-        }
-
-        [Fact]
-        public void ForUser_WithoutRoles_SaysSoForBothSources()
-        {
-            Assert.Equal(new[] { CardRowKind.Section, CardRowKind.Note, CardRowKind.Section, CardRowKind.Note, CardRowKind.Note }, User().Select(r => r.Kind).ToArray());
-        }
-
-        [Fact]
-        public void ForTeam_ListsRolesThenMembers_AndMarksDisabledOnes()
-        {
-            var rows = CardRows.ForTeam(new TeamDetailResult
-            {
-                BusinessUnitName = "Europe",
-                Roles = { new TeamRoleItem { RoleName = "Reader", RoleBusinessUnitName = "Europe" } },
-                Members = { new TeamMemberItem { Name = "Avery" }, new TeamMemberItem { Name = "Blake", IsDisabled = true } }
-            });
-
-            Assert.Equal(new[]
-            {
-                "Roles of the team, 1", "Reader, business unit Europe (own)", "Members, 2", "Avery", "Blake, disabled"
-            }, rows.Select(r => r.Spoken));
-        }
-
-        [Fact]
-        public void ForTeam_SaysThatEntraDecidesWhoIsAMember()
-        {
-            Assert.StartsWith("Microsoft Entra group team", CardRows.ForTeam(new TeamDetailResult { IsGroupTeam = true }).Last().Spoken);
-            Assert.Equal("None", CardRows.ForTeam(new TeamDetailResult()).Last().Spoken);
+            Assert.Equal(new[] { "0 Contoso []", "1 Europe [Disabled]" }, Tree(HierarchyRows.Tree(Units)));
         }
     }
 

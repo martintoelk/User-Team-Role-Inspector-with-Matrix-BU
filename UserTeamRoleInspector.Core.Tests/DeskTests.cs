@@ -1,0 +1,270 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
+namespace UserTeamRoleInspector.Core.Tests
+{
+    public class DeskTests
+    {
+        private static readonly UserItem Ada = new UserItem { Id = Guid.NewGuid(), Name = "Ada", BusinessUnitName = "West", DirectCount = 1, TeamCount = 1 };
+        private static readonly UserItem Bob = new UserItem { Id = Guid.NewGuid(), Name = "Bob", BusinessUnitName = "East", TeamCount = 5, IsDisabled = true };
+        private static readonly TeamItem Agents = new TeamItem { Id = Guid.NewGuid(), Name = "Agents", IsAgentTeam = true };
+        private static readonly RoleItem Unused = new RoleItem { Id = Guid.NewGuid(), Name = "Unused" };
+
+        private static readonly Dictionary<Mode, IReadOnlyList<IRecord>> Lists = new Dictionary<Mode, IReadOnlyList<IRecord>>
+        {
+            [Mode.User] = new IRecord[] { Ada, Bob }, [Mode.Team] = new IRecord[] { Agents }, [Mode.Role] = new IRecord[] { Unused }
+        };
+
+        private static Desk With(params Mode[] modes)
+        {
+            var desk = new Desk();
+            foreach (var mode in modes) desk.Loaded(mode, Lists[mode], new BusinessUnitItem[0], null);
+            return desk;
+        }
+
+        private static Answer AnswerFor(IRecord record) =>
+            record is UserItem user ? Answer.Of(user, new UserRoleInspectionResult { UserName = user.Name })
+            : record is TeamItem team ? Answer.Of(team, new TeamDetailResult())
+            : Answer.Of((RoleItem)record, new RoleDetailResult(), new RoleItem[0]);
+
+        [Fact]
+        public void Rows_HideWhatTheCheckboxesSay_ButNeverTheChosenRecord()
+        {
+            var desk = With(Mode.User, Mode.Team, Mode.Role);
+            Assert.Equal(new[] { Ada }, desk.Rows());
+
+            foreach (var hidden in new IRecord[] { Bob, Agents, Unused })
+            {
+                desk.Want(new Target(hidden is UserItem ? Mode.User : hidden is TeamItem ? Mode.Team : Mode.Role, hidden.Id, hidden.Name));
+                Assert.DoesNotContain(hidden, desk.Rows());
+                Assert.Equal(NextStep.Read, desk.Next(out var record));
+                desk.ReadStarts(record);
+                Assert.Contains(hidden, desk.Rows());
+            }
+        }
+
+        [Fact]
+        public void Rows_SearchAndOrder_AndWhatTheySayBesideTheName()
+        {
+            var desk = With(Mode.User);
+            desk.HidesDisabled = false;
+            string Shown(string order)
+            {
+                desk.Order = Desk.OrdersOf(Mode.User).Single(each => each.Name == order);
+                return string.Join(" | ", desk.Rows().Select(row => $"{row.Name}: {desk.NoteOf(row)}"));
+            }
+
+            Assert.Equal("Ada: West, 2 roles | Bob: East, disabled, 5 roles", Shown("By name"));
+            Assert.Equal("Bob: East, disabled, 5 roles | Ada: West, 2 roles", Shown("By business unit"));
+            Assert.Equal("Bob: East, disabled, 5 roles | Ada: West, 2 roles", Shown("Most roles"));
+            Assert.Equal("Ada: West, 1 direct role | Bob: East, disabled, 0 direct roles", Shown("Most direct roles"));
+            desk.Find = "a west";
+            Assert.Equal(new[] { Ada }, desk.Rows());
+        }
+
+        [Fact]
+        public void ItSaysWhatItWaitsFor_AndWhatIsMissingToGiveRoles()
+        {
+            var desk = With(Mode.User, Mode.Role);
+            Assert.Equal("Which roles does somebody have? Select a user to see its roles. This tool only reads.", $"{desk.Sentence} {desk.Facts}");
+            Assert.Equal("Select the user whose roles you want to give to others.", desk.WhyNothingToGive);
+
+            desk.ReadStarts(Ada);
+            Assert.Equal("Reading the roles of Ada...", desk.Sentence);
+            Assert.Equal("Wait until the roles have been read.", desk.WhyNothingToGive);
+            desk.ReadFails();
+            Assert.Equal("The roles of Ada could not be read", desk.Sentence);
+            Assert.Equal("The message below says why. Click the user to try again.", desk.Facts);
+
+            var direct = new Assignment { RoleId = Unused.Id, RoleName = "Unused", Source = AssignmentSource.Direct };
+            desk.ReadStarts(Ada);
+            desk.ReadEnds(Answer.Of(Ada, new UserRoleInspectionResult { UserName = "Ada", Assignments = { direct } }));
+            Assert.Equal("Ada has 1 role", desk.Sentence);
+            Assert.Null(desk.WhyNothingToGive);
+            Assert.Equal("Give the direct role to others", desk.GiveText);
+
+            desk.Open(Mode.Role);
+            Assert.StartsWith("Click Users or Teams", desk.WhyNothingToGive);
+            Assert.Equal("Give roles to others", desk.GiveText);
+        }
+
+        [Fact]
+        public void ARequestSurvivesAFailedLoad_AndTheFirstConnection_ButNotASwitch()
+        {
+            var desk = new Desk();
+            desk.Want(new Target(Mode.User, Bob.Id, "Bob"));
+            desk.Switched();   // the first connection
+            desk.LoadStarts(); // and it fails
+            Assert.Equal(NextStep.Load, desk.Next(out _));
+
+            desk.LoadStarts();
+            desk.Loaded(Mode.User, Lists[Mode.User], new BusinessUnitItem[0], null);
+            Assert.Equal(NextStep.Read, desk.Next(out var record));
+            Assert.Same(Bob, record);
+
+            desk.Switched();
+            Assert.Equal(NextStep.None, desk.Next(out _));
+        }
+
+        /* ---- every order of events ---- */
+
+        private enum Event { OpenUsers, OpenTeams, WantBob, WantAgents, WantNobody, Load, LoadEnds, LoadFails, LoadCancelled, Read, ReadEnds, ReadFails, Export, Switch }
+
+        /// <summary>The desk together with the session that says what may run, as the control uses them.</summary>
+        private sealed class Tool
+        {
+            public readonly Desk Desk = new Desk();
+            public readonly ToolSession Session = new ToolSession();
+            private int _ticket;
+            private Mode _loading;
+            private IRecord _reading;
+            private int _environment;
+            private int _started;
+            public Target Asked;
+
+            private void Load()
+            {
+                if (!Session.TryStart(SessionJob.Load, out _ticket)) return;
+                Desk.LoadStarts();
+                _loading = Desk.Mode;
+                _started = _environment;
+            }
+
+            private void Read(IRecord record)
+            {
+                if (!Session.TryStart(SessionJob.Detail, out _ticket)) return;
+                Asked = null;
+                Desk.ReadStarts(record);
+                _reading = record;
+            }
+
+            private void GoOn()
+            {
+                if (Session.Job == SessionJob.Load) return;
+                switch (Desk.Next(out var record))
+                {
+                    case NextStep.Load: Load(); break;
+                    case NextStep.Read: Read(record); break;
+                    case NextStep.Missing: Desk.GiveUp(); Asked = null; break;
+                }
+            }
+
+            /// <summary>False if this can't happen now.</summary>
+            public bool Do(Event e)
+            {
+                var isLocked = Session.Job == SessionJob.Load;
+                switch (e)
+                {
+                    case Event.OpenUsers:
+                    case Event.OpenTeams:
+                        if (isLocked) return false;
+                        Session.CancelDetail();
+                        Asked = null;
+                        Desk.Open(e == Event.OpenUsers ? Mode.User : Mode.Team);
+                        if (Desk.HasLists && !Desk.HasList(Desk.Mode)) Load();
+                        return true;
+                    case Event.WantBob:
+                    case Event.WantAgents:
+                    case Event.WantNobody:
+                        Session.CancelDetail();
+                        Asked = e == Event.WantBob ? new Target(Mode.User, Bob.Id, "Bob") : e == Event.WantAgents ? new Target(Mode.Team, Agents.Id, "Agents") : new Target(Mode.User, Guid.NewGuid(), "Nobody");
+                        Desk.Want(Asked);
+                        GoOn();
+                        return true;
+                    case Event.Load:
+                        if (isLocked) return false;
+                        Load();
+                        return true;
+                    case Event.LoadEnds:
+                    case Event.LoadFails:
+                    case Event.LoadCancelled:
+                        if (!isLocked) return false;
+                        var isSwitched = !Session.IsValid(_ticket);
+                        var isUsable = Session.End(_ticket, e == Event.LoadEnds);
+                        if (isUsable)
+                        {
+                            Assert.Equal(_environment, _started);
+                            Desk.Loaded(_loading, Lists[_loading], new BusinessUnitItem[0], null);
+                        }
+                        if (Desk.GoesOnAfter(_loading, isUsable, isSwitched, e == Event.LoadCancelled)) GoOn();
+                        return true;
+                    case Event.Read:
+                        if (isLocked || Desk.List.Count == 0) return false;
+                        Read(Desk.List[0]);
+                        return true;
+                    case Event.ReadEnds:
+                    case Event.ReadFails:
+                        if (Session.Job != SessionJob.Detail) return false;
+                        var isShown = Session.IsValid(_ticket);
+                        Session.End(_ticket, e == Event.ReadEnds);
+                        if (!isShown) return true;
+                        if (e == Event.ReadEnds) Desk.ReadEnds(AnswerFor(_reading));
+                        else Desk.ReadFails();
+                        return true;
+                    case Event.Export:
+                        if (isLocked || Session.Job != SessionJob.Detail) return false;
+                        // An export drops a record that is still being read.
+                        Session.CancelDetail();
+                        Desk.Drop();
+                        return true;
+                    default:
+                        var wasLoaded = Desk.HasLists;
+                        Session.ConnectionSwitched();
+                        Desk.Switched();
+                        _environment++;
+                        if (Session.Phase != SessionPhase.Empty || wasLoaded) Asked = Desk.Wanted == null ? null : Asked;
+                        Assert.False(Desk.HasLists);
+                        Assert.Null(Desk.Chosen);
+                        return true;
+                }
+            }
+
+            public void Check()
+            {
+                Assert.True(Desk.Answer == null || Desk.Answer.Target.Id == Desk.Chosen.Id && !Desk.IsReading && !Desk.HasFailed);
+                Assert.True(Desk.Chosen == null || Desk.List.Contains(Desk.Chosen), "the chosen record is in the list of the mode");
+                Assert.True(Desk.Chosen == null || Desk.Rows().Contains(Desk.Chosen), "a filter hides the chosen record");
+                Assert.True(!Desk.IsReading || Session.Job == SessionJob.Detail, "reading for ever");
+                Assert.False(Desk.IsReading && Desk.HasFailed);
+                Assert.True(Desk.Wanted == null || Desk.Wanted.Mode == Desk.Mode, "its list is the one that is open");
+                Assert.Same(Asked, Desk.Wanted);
+                // Only a load that was not successful leaves a request waiting without anything running.
+                Assert.True(Desk.Wanted == null || Session.Job == SessionJob.Load || !Desk.HasList(Desk.Wanted.Mode), "a request waits for nothing");
+            }
+        }
+
+        [Fact]
+        public void InEveryOrderOfEvents_WhatIsOnScreenBelongsTogether()
+        {
+            var all = (Event[])Enum.GetValues(typeof(Event));
+            var count = 0;
+
+            void Go(List<Event> before)
+            {
+                foreach (var next in all)
+                {
+                    var tool = new Tool();
+                    var events = before.Concat(new[] { next }).ToList();
+                    var isPossible = true;
+                    try
+                    {
+                        foreach (var e in events) isPossible = tool.Do(e);
+                        if (!isPossible) continue;
+                        tool.Check();
+                    }
+                    catch (Exception e)
+                    {
+                        throw new Exception(string.Join(", ", events) + ": " + e.Message, e);
+                    }
+                    count++;
+                    if (events.Count < 5) Go(events);
+                }
+            }
+
+            Go(new List<Event>());
+            Assert.True(count > 10000, count.ToString());
+        }
+    }
+}

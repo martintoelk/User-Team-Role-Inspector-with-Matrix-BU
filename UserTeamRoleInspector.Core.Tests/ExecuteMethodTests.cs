@@ -17,7 +17,7 @@ namespace UserTeamRoleInspector.Core.Tests
         public void ExecuteMethod_IsOnlyGivenMethodsWithAUniqueName()
         {
             var source = File.ReadAllText(ControlPath());
-            var calls = Regex.Matches(source, @"\bExecuteMethod\((.*)\);").Cast<Match>().Select(m => m.Groups[1].Value).ToList();
+            var calls = Regex.Matches(source, @"\bExecuteMethod\((.*?)\)").Cast<Match>().Select(m => m.Groups[1].Value).ToList();
 
             Assert.NotEmpty(calls);
             Assert.All(calls, argument =>

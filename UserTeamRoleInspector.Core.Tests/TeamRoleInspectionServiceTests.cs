@@ -305,49 +305,18 @@ namespace UserTeamRoleInspector.Core.Tests
         }
 
         [Fact]
-        public void RetrieveTeams_IgnoresPowerVirtualAgentTeamsByDefault_ButCanIncludeThem()
+        public void RetrieveTeams_ReadsAllKinds_AndMarksAgentAndAccessTeams()
         {
             var fake = new FakeOrganizationService();
-            var agentTeam = fake.SeedTeamWithDescription(
-                Guid.NewGuid(), "Agent Team", RootBuId, "Root BU", "Power Virtual Agents default team");
-            var normalTeam = fake.SeedTeamWithDescription(
-                Guid.NewGuid(), "Sales Team", RootBuId, "Root BU", "Used by sales");
-            var noDescriptionTeam = fake.SeedTeamWithDescription(
-                Guid.NewGuid(), "Operations Team", RootBuId, "Root BU", null);
+            fake.SeedTeam(Guid.NewGuid(), "Sales Team", RootBuId, "Root BU");
+            fake.SeedTeam(Guid.NewGuid(), "Sales Access Team", RootBuId, "Root BU", teamType: 1);
+            fake.SeedTeamWithDescription(Guid.NewGuid(), "Agent Owner Team", RootBuId, "Root BU", "Power Virtual Agents default team");
+            fake.SeedTeamWithDescription(Guid.NewGuid(), "Agent Access Team", RootBuId, "Root BU", "For power virtual agents", teamType: 1);
 
-            var sut = new TeamRoleInspectionService(fake);
+            var teams = new TeamRoleInspectionService(fake).RetrieveTeams();
 
-            var ignoredByDefault = sut.RetrieveTeams();
-            var allTeams = sut.RetrieveTeams(ignoreAgentTeams: false);
-
-            Assert.DoesNotContain(ignoredByDefault, t => t.Id == agentTeam.Id);
-            Assert.Contains(ignoredByDefault, t => t.Id == normalTeam.Id);
-            Assert.Contains(ignoredByDefault, t => t.Id == noDescriptionTeam.Id);
-            Assert.Contains(allTeams, t => t.Id == agentTeam.Id);
-        }
-
-        [Fact]
-        public void RetrieveTeams_IndependentlyFiltersAgentAndAccessTeams_AndExposesTeamType()
-        {
-            var fake = new FakeOrganizationService();
-            var ownerTeam = fake.SeedTeam(Guid.NewGuid(), "Sales Team", RootBuId, "Root BU");
-            var accessTeam = fake.SeedTeam(Guid.NewGuid(), "Sales Access Team", RootBuId, "Root BU", teamType: 1);
-            var agentOwnerTeam = fake.SeedTeamWithDescription(
-                Guid.NewGuid(), "Agent Owner Team", RootBuId, "Root BU", "Power Virtual Agents default team");
-            var agentAccessTeam = fake.SeedTeamWithDescription(
-                Guid.NewGuid(), "Agent Access Team", RootBuId, "Root BU", "Power Virtual Agents default team", teamType: 1);
-            var sut = new TeamRoleInspectionService(fake);
-
-            var neither = sut.RetrieveTeams(ignoreAgentTeams: false, ignoreAccessTeams: false);
-            var onlyAgent = sut.RetrieveTeams(ignoreAgentTeams: true, ignoreAccessTeams: false);
-            var onlyAccess = sut.RetrieveTeams(ignoreAgentTeams: false, ignoreAccessTeams: true);
-            var both = sut.RetrieveTeams(ignoreAgentTeams: true, ignoreAccessTeams: true);
-
-            Assert.Equal("Owner", Assert.Single(neither, t => t.Id == ownerTeam.Id).TeamType);
-            Assert.Equal("Access", Assert.Single(neither, t => t.Id == accessTeam.Id).TeamType);
-            Assert.DoesNotContain(onlyAgent, t => t.Id == agentOwnerTeam.Id || t.Id == agentAccessTeam.Id);
-            Assert.DoesNotContain(onlyAccess, t => t.Id == accessTeam.Id || t.Id == agentAccessTeam.Id);
-            Assert.Equal(new[] { ownerTeam.Id }, both.Select(t => t.Id));
+            Assert.Equal(new[] { "Agent Access Team Access True True", "Agent Owner Team Owner True False", "Sales Access Team Access False True", "Sales Team Owner False False" },
+                teams.OrderBy(t => t.Name).Select(t => $"{t.Name} {t.TeamType} {t.IsAgentTeam} {t.IsAccessTeam}"));
         }
     }
 }

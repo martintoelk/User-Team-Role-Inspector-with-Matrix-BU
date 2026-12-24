@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using UserTeamRoleInspector.Core.Entities;
@@ -18,12 +17,12 @@ namespace UserTeamRoleInspector.Core
     public class TeamRoleInspectionService
     {
         private readonly IOrganizationService _service;
-        private readonly CancellationToken _stop;
+        private readonly Func<bool> _isStopped;
 
-        /// <param name="stop">Ends a long read before its next page.</param>
-        public TeamRoleInspectionService(IOrganizationService service, CancellationToken stop = default)
+        /// <param name="isStopped">Asked before every page. True ends the read.</param>
+        public TeamRoleInspectionService(IOrganizationService service, Func<bool> isStopped = null)
         {
-            _stop = stop;
+            _isStopped = isStopped ?? (() => false);
             _service = service ?? throw new ArgumentNullException(nameof(service));
         }
 
@@ -43,6 +42,7 @@ namespace UserTeamRoleInspector.Core
             EntityCollection ec;
             do
             {
+                if (_isStopped()) throw new OperationCanceledException();
                 ec = _service.RetrieveMultiple(query);
                 foreach (var u in ec.Entities.Select(e => e.ToEntity<SystemUser>()))
                 {
@@ -98,32 +98,22 @@ namespace UserTeamRoleInspector.Core
             rows.Where(r => owner(r).HasValue).GroupBy(r => owner(r).Value).ToDictionary(g => g.Key, g => g.Count());
 
         /// <summary>All teams for the picker, ordered by name, with their own Business Unit and
-        /// Roles/Members counts (mirrors <see cref="RetrieveUsers"/>'s shape). Agent teams whose
-        /// description contains "power virtual agents" and Access teams are excluded by default.
-        /// The two filters apply independently.</summary>
-        public List<TeamItem> RetrieveTeams(bool ignoreAgentTeams = true, bool ignoreAccessTeams = true)
+        /// Roles/Members counts (mirrors <see cref="RetrieveUsers"/>'s shape). All kinds of teams, marked, so that hiding some needs no other read
+        /// and one that was asked for is always found.</summary>
+        public List<TeamItem> RetrieveTeams()
         {
             var query = new QueryExpression(Team.EntityLogicalName)
             {
                 ColumnSet = new ColumnSet(Team.Fields.Name, Team.Fields.BusinessUnitId, Team.Fields.Description, Team.Fields.TeamType),
                 PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
             };
-            if (ignoreAgentTeams)
-            {
-                var visibleTeamFilter = new FilterExpression(LogicalOperator.Or);
-                visibleTeamFilter.AddCondition(Team.Fields.Description, ConditionOperator.Null);
-                visibleTeamFilter.AddCondition(
-                    Team.Fields.Description, ConditionOperator.NotLike, "%power virtual agents%");
-                query.Criteria.AddFilter(visibleTeamFilter);
-            }
-            if (ignoreAccessTeams)
-                query.Criteria.AddCondition(Team.Fields.TeamType, ConditionOperator.NotEqual, (int)team_type.Zugreifen);
             query.AddOrder(Team.Fields.Name, OrderType.Ascending);
 
             var list = new List<TeamItem>();
             EntityCollection ec;
             do
             {
+                if (_isStopped()) throw new OperationCanceledException();
                 ec = _service.RetrieveMultiple(query);
                 foreach (var t in ec.Entities.Select(e => e.ToEntity<Team>()))
                 {
@@ -133,7 +123,9 @@ namespace UserTeamRoleInspector.Core
                         Name = t.Name,
                         BusinessUnitId = t.BusinessUnitId?.Id ?? Guid.Empty,
                         BusinessUnitName = t.BusinessUnitId?.Name ?? string.Empty,
-                        TeamType = GetTeamTypeLabel(t.TeamType)
+                        TeamType = GetTeamTypeLabel(t.TeamType),
+                        IsAgentTeam = t.Description?.IndexOf("power virtual agents", StringComparison.OrdinalIgnoreCase) >= 0,
+                        IsAccessTeam = t.TeamType == team_type.Zugreifen
                     });
                 }
                 query.PageInfo.PageNumber++;
@@ -641,7 +633,7 @@ namespace UserTeamRoleInspector.Core
             EntityCollection ec;
             do
             {
-                _stop.ThrowIfCancellationRequested();
+                if (_isStopped()) throw new OperationCanceledException();
                 ec = _service.RetrieveMultiple(query);
                 list.AddRange(ec.Entities.Select(e => e.ToEntity<T>()));
                 query.PageInfo.PageNumber++;

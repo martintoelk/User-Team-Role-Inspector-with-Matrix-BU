@@ -30,6 +30,12 @@ namespace UserTeamRoleInspector.Core.Tests
             _fake.SeedTeamMembership(adam, west);
         }
 
+        private Answer AnswerOf(Guid role)
+        {
+            var roles = new TeamRoleInspectionService(_fake).RetrieveRoles();
+            return Answer.Of(roles.Single(r => r.Id == role), Detail(role), roles);
+        }
+
         private RoleDetailResult Detail(Guid role) => new TeamRoleInspectionService(_fake).GetRoleDetail(role);
 
         [Fact]
@@ -47,7 +53,12 @@ namespace UserTeamRoleInspector.Core.Tests
             sales["parentrootroleid"] = new EntityReference("role", _role);
             var renamed = _fake.SeedRole(Guid.NewGuid(), "Renamed", Root, "Root");
             renamed["parentrootroleid"] = new EntityReference("role", _role);
-            string Text(Guid role) => CardRows.OtherCopies(new TeamRoleInspectionService(_fake).RetrieveRoles(), role);
+            string Text(Guid role)
+            {
+                var facts = AnswerOf(role).Facts;
+                var at = facts.IndexOf("Not counted", StringComparison.Ordinal);
+                return at < 0 ? "" : facts.Substring(at);
+            }
 
             Assert.Equal("", Text(_unused));
             Assert.Equal("Not counted: 2 copies of this role in other business units, which nobody has.", Text(_role));
@@ -76,15 +87,19 @@ namespace UserTeamRoleInspector.Core.Tests
         }
 
         [Fact]
-        public void Cards_CountEveryUserOnce_AndNameTheTeams()
+        public void Answer_CountsEveryUserOnce_AndNamesTheTeams()
         {
-            var rows = CardRows.ForRole(Detail(_role));
+            var answer = AnswerOf(_role);
 
-            Assert.Equal("2 users have this role: 1 directly, 2 through 2 teams. 1 of them is disabled.", CardRows.Holders(Detail(_role)));
-            Assert.Equal(new[] { "Users with this role directly 1", "Through team Empty 0", "Through team West 2" },
-                rows.Where(r => r.Kind == CardRowKind.Section).Select(r => $"{r.Title} {r.Count}"));
-            Assert.Contains(rows, r => r.Spoken == "Adam, through team West, business unit Sales, disabled");
-            Assert.Equal("0 users have this role.", CardRows.Holders(Detail(_unused)));
+            Assert.Equal("2 users have Support", answer.Sentence);
+            Assert.Equal("1 directly, 2 through 2 teams. 1 of them is disabled. Business unit of the role: Sales.", answer.Facts);
+            Assert.Equal(new[] { "Users with this role directly 1 ", "Through team Empty 0 Root, Owner", "Through team West 2 Sales, Security Group" }, answer.Groups.Select(g => $"{g.Title} {g.Rows.Count} {g.About}"));
+            Assert.Contains(answer.Lines("", false, false), line => line.Spoken == "Adam, disabled, business unit Sales, Through team West");
+            Assert.StartsWith("Members of Microsoft Entra group teams", answer.EntraNote);
+            Assert.Equal("", answer.Differences);
+            Assert.Empty(answer.OwnRoles);
+            Assert.Equal("0 users have Support", AnswerOf(_unused).Sentence);
+            Assert.Equal("Business unit of the role: Root.", AnswerOf(_unused).Facts);
         }
 
         [Fact]
@@ -92,7 +107,7 @@ namespace UserTeamRoleInspector.Core.Tests
         {
             var units = new[] { new BusinessUnitItem { Id = Root, Name = "Root", Level = 1 }, new BusinessUnitItem { Id = Sales, Name = "Sales", Level = 2, ParentId = Root } };
 
-            var rows = CardRows.HierarchyForRole(units, Detail(_role));
+            var rows = HierarchyRows.ForRole(units, Detail(_role));
 
             Assert.Equal("Users and teams with this role are in 2 of 2 business units: Root, Sales.", rows[0].Title);
             Assert.Equal(new[] { "1 user, Team: Empty", "Role's business unit, 1 user, Team: West" }, rows.Skip(1).Select(r => string.Join(", ", r.Pills.Select(p => p.Text))));

@@ -1,50 +1,37 @@
-using System;
 using AddonLook;
 
 namespace UserTeamRoleInspector
 {
     /// <summary>
-    /// What the line below the toolbar says. A result stays until the next change or load. A hint only stands in
-    /// front of it, so a click on a button that can't work yet doesn't cost the user their result.
+    /// What the line below the sentence says. The result of an export stays until the next load or export, an error
+    /// until the next thing that is read. A hint only stands in front of it, so a click on a button that can't work yet
+    /// doesn't cost the user their result.
     /// </summary>
     internal sealed class Notice
     {
         private readonly MessageLine _line;
-        private (Tone Tone, string Text, Action Show)? _current;
-        private bool _isHint;
+        private (Tone Tone, string Text)? _current;
 
-        public Notice(MessageLine line, LookButton showButton)
-        {
-            _line = line;
-            showButton.Click += (s, e) => _current?.Show?.Invoke();
-        }
+        public Notice(MessageLine line) => _line = line;
 
-        /// <param name="show">Shows everything there is to say about it, if that is more than this sentence.</param>
-        public void Say(Tone tone, string text, Action show = null)
+        public void Say(Tone tone, string text)
         {
-            _isHint = false;
-            _current = (tone, text, show);
-            _line.Say(tone, text, hasButton: show != null);
+            _current = (tone, text);
+            _line.Say(tone, text);
         }
 
         /// <summary>What is missing before a button can do something.</summary>
-        public void Hint(string text)
-        {
-            _isHint = true;
-            _line.Say(Tone.Info, text);
-        }
+        public void Hint(string text) => _line.Say(Tone.Info, text);
 
-        /// <summary>The user did something, so the hint is no longer needed.</summary>
-        public void EndHint()
+        /// <summary>The user goes on, so neither a hint nor an error is needed any more.</summary>
+        public void GoOn()
         {
-            if (!_isHint) return;
-            if (_current is var (tone, text, show)) Say(tone, text, show);
+            if (_current is var (tone, text) && tone == Tone.Done) _line.Say(tone, text);
             else Clear();
         }
 
         public void Clear()
         {
-            _isHint = false;
             _current = null;
             _line.Visible = false;
         }

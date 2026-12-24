@@ -10,11 +10,9 @@ using UserTeamRoleInspector.Core;
 namespace UserTeamRoleInspector
 {
     /// <summary>
-    /// The detail pane's role list: section bands with a count, and one row per role
-    /// carrying its business units as pills. A role scoped to three business units is one row
-    /// with three pills, not three rows.
+    /// The business units as a tree. Each carries what belongs to it as pills.
     ///
-    /// Rows have to grow - when the pills don't fit beside the role name they wrap onto their own
+    /// Rows have to grow - when the pills don't fit beside the name they wrap onto their own
     /// line - and this draws and scrolls itself rather than deriving from ListBox to get that. An
     /// owner-drawn ListBox takes its row heights from WM_MEASUREITEM, which Windows sends to the
     /// *parent* window for the parent to reflect back to the list; hosted inside XrmToolBox that
@@ -24,14 +22,13 @@ namespace UserTeamRoleInspector
     ///
     /// Drawing itself also means that nothing else tells a screen reader what is here:
     /// <see cref="CreateAccessibilityInstance"/> describes every row, and the keyboard moves a
-    /// current row through all of them, bands included.
+    /// current row through all of them.
     /// </summary>
-    internal class CardListView : Control
+    internal class HierarchyList : Control
     {
         private static readonly int PadLeft = Look.Px(12);
         private static readonly int PadRight = Look.Px(12);
         private static readonly int EntryHeight = Look.Px(24);
-        private static readonly int SectionHeight = Look.Px(28);
         private static readonly int NoteHeight = Look.Px(32);
         private static readonly int PillHeight = Look.Px(20);
         private static readonly int PillPadX = Look.Px(8);
@@ -51,7 +48,7 @@ namespace UserTeamRoleInspector
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
 
         private readonly VScrollBar _scroll = new VScrollBar { Dock = DockStyle.Right, Visible = false };
-        private readonly List<CardRow> _rows = new List<CardRow>();
+        private readonly List<HierarchyRow> _rows = new List<HierarchyRow>();
         /// <summary>Per row: its top in content coordinates, its height, and - for entries - where
         /// the name and each pill sit relative to that top. Measuring and painting have to agree
         /// on all of it, so both read this instead of working it out twice.</summary>
@@ -71,7 +68,7 @@ namespace UserTeamRoleInspector
         private bool _highContrast = SystemInformation.HighContrast;
         private int _selectedIndex = -1;
 
-        public CardListView()
+        public HierarchyList()
         {
             BackColor = Look.IsOn ? Look.Surface : SystemColors.Window;
             ForeColor = Look.IsOn ? Look.Ink : SystemColors.WindowText;
@@ -86,7 +83,7 @@ namespace UserTeamRoleInspector
         /// <summary>Replaces everything shown. Rows are built by the caller so this control
         /// knows nothing about assignments, teams or business units.</summary>
         /// <param name="show">A row to scroll to, without making it the current one.</param>
-        public void SetRows(IEnumerable<CardRow> rows, int show = -1)
+        public void SetRows(IEnumerable<HierarchyRow> rows, int show = -1)
         {
             _rows.Clear();
             if (rows != null) _rows.AddRange(rows);
@@ -179,11 +176,7 @@ namespace UserTeamRoleInspector
             {
                 switch (row.Kind)
                 {
-                    case CardRowKind.Section:
-                        _layout.Add(RowLayout.Fixed(top, SectionHeight));
-                        top += SectionHeight;
-                        break;
-                    case CardRowKind.Note:
+                    case RowKind.Note:
                         var noteHeight = Math.Max(NoteHeight, WrappedHeight(g, row.Title, Look.Body, width - PadLeft - PadRight) + 18);
                         _layout.Add(RowLayout.Fixed(top, noteHeight));
                         top += noteHeight;
@@ -254,10 +247,7 @@ namespace UserTeamRoleInspector
                 var row = _rows[i];
                 switch (row.Kind)
                 {
-                    case CardRowKind.Section:
-                        DrawSection(g, row, bounds);
-                        break;
-                    case CardRowKind.Note:
+                    case RowKind.Note:
                         TextRenderer.DrawText(g, row.Title, Look.Body,
                             new Rectangle(bounds.X + PadLeft, bounds.Y + 9, bounds.Width - PadLeft - PadRight, bounds.Height - 9),
                             _highContrast ? ForeColor : Look.InkMuted, WrapFlags);
@@ -272,43 +262,7 @@ namespace UserTeamRoleInspector
             }
         }
 
-        private void DrawSection(Graphics g, CardRow row, Rectangle bounds)
-        {
-            var ink = _highContrast ? ForeColor : Look.Ink;
-
-            using (var back = new SolidBrush(_highContrast ? BackColor : Look.Header))
-                g.FillRectangle(back, bounds);
-            using (var rule = new Pen(_highContrast ? ForeColor : Look.Line))
-            {
-                g.DrawLine(rule, bounds.Left, bounds.Bottom - 1, bounds.Right, bounds.Bottom - 1);
-            }
-
-            var count = row.Count.ToString("N0");
-            var countWidth = TextRenderer.MeasureText(g, count, Look.Small, Size.Empty, TextFlags).Width;
-            TextRenderer.DrawText(g, count, Look.Small, new Rectangle(bounds.Right - PadRight - countWidth, bounds.Y, countWidth, bounds.Height),
-                _highContrast ? ForeColor : Look.InkMuted, TextFlags);
-
-            var x = bounds.Left + PadLeft;
-            var titleWidth = TextRenderer.MeasureText(g, row.Title, Look.Strong, Size.Empty, TextFlags).Width;
-            var textRoom = bounds.Right - PadRight - countWidth - 10 - x;
-
-            TextRenderer.DrawText(g, row.Title, Look.Strong,
-                new Rectangle(x, bounds.Y, Math.Min(titleWidth, Math.Max(0, textRoom)), bounds.Height),
-                ink, TextFlags | TextFormatFlags.EndEllipsis);
-
-            if (string.IsNullOrEmpty(row.Meta)) return;
-
-            var metaX = x + titleWidth + 10;
-            var metaRoom = bounds.Right - PadRight - countWidth - 10 - metaX;
-            if (metaRoom > 20)
-            {
-                TextRenderer.DrawText(g, row.Meta, Look.Body,
-                    new Rectangle(metaX, bounds.Y, metaRoom, bounds.Height),
-                    _highContrast ? ForeColor : Look.InkMuted, TextFlags | TextFormatFlags.EndEllipsis);
-            }
-        }
-
-        private void DrawEntry(Graphics g, CardRow row, Rectangle bounds, EntryLayout layout, int index)
+        private void DrawEntry(Graphics g, HierarchyRow row, Rectangle bounds, EntryLayout layout, int index)
         {
             var back = BackColor;
             var ink = ForeColor;
@@ -349,7 +303,7 @@ namespace UserTeamRoleInspector
             }
         }
 
-        private void DrawPill(Graphics g, CardPill pill, Rectangle rect)
+        private void DrawPill(Graphics g, Pill pill, Rectangle rect)
         {
             Color fill, ink, border;
             if (_highContrast)
@@ -358,10 +312,10 @@ namespace UserTeamRoleInspector
             }
             else switch (pill.Style)
             {
-                case CardPillStyle.Home:
+                case PillStyle.Home:
                     fill = Look.Surface; ink = border = Look.Accent;
                     break;
-                case CardPillStyle.Alert:
+                case PillStyle.Alert:
                     fill = border = Look.ErrorTint; ink = Look.Error;
                     break;
                 default:
@@ -376,7 +330,7 @@ namespace UserTeamRoleInspector
         }
 
         // Measuring and painting must agree on where every pill sits, so both go through here.
-        private EntryLayout LayoutEntry(CardRow row, int width, Graphics g)
+        private EntryLayout LayoutEntry(HierarchyRow row, int width, Graphics g)
         {
             var left = PadLeft + Math.Min(row.Indent * TreeIndent, Math.Max(0, width - PadLeft - PadRight - MinNameRoom));
             var available = width - left - PadRight;
@@ -446,7 +400,7 @@ namespace UserTeamRoleInspector
 
         // ------------------------------------------------------------------ input
 
-        /// <summary>Index of the entry row under a client point, or -1 for bands, notes and gaps.</summary>
+        /// <summary>Index of the entry row under a client point, or -1 for notes and gaps.</summary>
         private int EntryAt(Point location)
         {
             if (location.X < 0 || location.X > _contentWidth) return -1;
@@ -456,7 +410,7 @@ namespace UserTeamRoleInspector
             {
                 if (y < _layout[i].Top) return -1;
                 if (y >= _layout[i].Top + _layout[i].Height) continue;
-                return _rows[i].Kind == CardRowKind.Entry ? i : -1;
+                return _rows[i].Kind == RowKind.Entry ? i : -1;
             }
             return -1;
         }
@@ -590,9 +544,9 @@ namespace UserTeamRoleInspector
 
         private sealed class ListAccessibleObject : ControlAccessibleObject
         {
-            private readonly CardListView _list;
+            private readonly HierarchyList _list;
 
-            public ListAccessibleObject(CardListView list) : base(list)
+            public ListAccessibleObject(HierarchyList list) : base(list)
             {
                 _list = list;
             }
@@ -617,10 +571,10 @@ namespace UserTeamRoleInspector
 
         private sealed class RowAccessibleObject : AccessibleObject
         {
-            private readonly CardListView _list;
+            private readonly HierarchyList _list;
             private readonly int _index;
 
-            public RowAccessibleObject(CardListView list, int index)
+            public RowAccessibleObject(HierarchyList list, int index)
             {
                 _list = list;
                 _index = index;

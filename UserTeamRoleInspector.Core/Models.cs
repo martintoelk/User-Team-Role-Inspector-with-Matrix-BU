@@ -57,7 +57,7 @@ namespace UserTeamRoleInspector.Core
     }
 
     /// <summary>One row in the user picker (CONTEXT.md's User Home Business Unit).</summary>
-    public class UserItem
+    public class UserItem : IRecord
     {
         public Guid Id { get; set; }
         public string Name { get; set; }
@@ -72,13 +72,17 @@ namespace UserTeamRoleInspector.Core
     }
 
     /// <summary>One row in the team picker.</summary>
-    public class TeamItem
+    public class TeamItem : IRecord
     {
         public Guid Id { get; set; }
         public string Name { get; set; }
         public Guid BusinessUnitId { get; set; }
         public string BusinessUnitName { get; set; }
         public string TeamType { get; set; }
+        /// <summary>Made for a Copilot Studio agent, going by its description.</summary>
+        public bool IsAgentTeam { get; set; }
+        /// <summary>Access teams can't hold roles.</summary>
+        public bool IsAccessTeam { get; set; }
 
         /// <summary>Row counts matching <see cref="TeamRoleInspectionService.GetTeamDetail"/>'s
         /// Roles/Members lists for this team.</summary>
@@ -107,7 +111,7 @@ namespace UserTeamRoleInspector.Core
     }
 
     /// <summary>One row in the role picker. Every business unit's copy of a role is a role of its own.</summary>
-    public class RoleItem
+    public class RoleItem : IRecord
     {
         public Guid Id { get; set; }
         /// <summary>The same for all copies of a role.</summary>
