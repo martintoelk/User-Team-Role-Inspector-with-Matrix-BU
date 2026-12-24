@@ -54,9 +54,16 @@ namespace UserTeamRoleInspector
         // The new connection's name after a switch, until something was loaded from it.
         private string _changedTo;
 
+        /// <summary>What the line below the toolbar says.</summary>
+        private readonly Notice _notice;
+
+        // The line says why a detail could not be read, which is over with the next one.
+        private bool _saysDetailError;
+
         public UserTeamRoleInspectorControl()
         {
             InitializeComponent();
+            _notice = new Notice(lineResult, btnShowResult);
             ShowView(tsbCards);
             ConfigureMode();
             EnvironmentInfo.Show(tslEnvironment, ConnectionDetail);
@@ -110,6 +117,7 @@ namespace UserTeamRoleInspector
             _session.ConnectionSwitched();
             _stop.Cancel();
             exportMenu.Close();
+            _notice.Clear();
             EnvironmentInfo.Show(tslEnvironment, ConnectionDetail);
             _loaded.Clear();
             _allUsers = new List<UserItem>();
@@ -182,6 +190,7 @@ namespace UserTeamRoleInspector
 
         private void lbUsers_SelectedIndexChanged(object sender, EventArgs e)
         {
+            _notice.EndHint();
             if (_mode == PickerMode.Users)
             {
                 var selected = GetSelectedUser();
@@ -236,14 +245,6 @@ namespace UserTeamRoleInspector
             cardList.Visible = view == tsbCards;
             gridsSplit.Visible = view == tsbGrid;
             hierarchyList.Visible = view == tsbHierarchy;
-            DeselectGrids();
-        }
-
-        /// <summary>A grid selects its first row when it is filled or shown. That looks chosen although nobody chose it.</summary>
-        private void DeselectGrids()
-        {
-            dgvDirect.ClearSelection();
-            dgvTeam.ClearSelection();
         }
 
         // ------------------------------------------------------------------ Mode switch
@@ -284,7 +285,7 @@ namespace UserTeamRoleInspector
             switch (_mode)
             {
                 case PickerMode.Users:
-                    ConfigureListView(("Full Name", 0, false), ("Business Unit", 0, false), ("Direct", 60, true), ("Through teams", 105, true));
+                    ConfigureListView(("Full Name", 0, false), ("Business Unit", 0, false), ("Direct", 60, true), ("Through Teams", 110, true));
                     SetColumns(dgvDirect, "Role", "Role Business Unit");
                     SetColumns(dgvTeam, "Role", "Role Business Unit", "Team", "Team Business Unit");
                     break;
@@ -294,7 +295,7 @@ namespace UserTeamRoleInspector
                     SetColumns(dgvTeam, "Member");
                     break;
                 default:
-                    ConfigureListView(("Role", 0, false), ("Business Unit", 0, false), ("Direct users", 95, true), ("Teams", 60, true));
+                    ConfigureListView(("Role", 0, false), ("Business Unit", 0, false), ("Direct Users", 95, true), ("Teams", 60, true));
                     SetColumns(dgvDirect, "User", "User Business Unit", "Assigned");
                     SetColumns(dgvTeam, "Team", "Team Business Unit", "Team Type", "Members");
                     break;
@@ -329,7 +330,13 @@ namespace UserTeamRoleInspector
         {
             var ids = roleIds.Distinct().ToList();
             _giveable = ids.Count == 0 ? null : new RoleHandoff { Entity = entity, Id = id, Name = name, RoleIds = ids };
-            btnGiveRoles.Enabled = _giveable != null;
+            btnGiveRoles.IsReady = _giveable != null;
+            // A user can also have roles through teams, which are not given on.
+            var kind = entity == "systemuser" ? "direct role" : "role";
+            btnGiveRoles.Text = ids.Count == 0 ? "&Give roles to others"
+                : ids.Count == 1 ? $"&Give the {kind} to others"
+                : $"&Give the {ids.Count:N0} {kind}s to others";
+            bar.Arrange();
         }
 
         /// <summary>
@@ -338,17 +345,23 @@ namespace UserTeamRoleInspector
         /// </summary>
         private void btnGiveRoles_Click(object sender, EventArgs e)
         {
-            if (_giveable == null) return;
+            if (_giveable == null)
+            {
+                _notice.Hint(_mode == PickerMode.Roles ? "Click Users or Teams and select who has the roles that you want to give to others."
+                    : SelectedListViewIndex < 0 ? $"Select the {Noun} whose roles you want to give to others."
+                    : _session.Job == SessionJob.Detail ? "Wait until the roles have been read."
+                    : _mode == PickerMode.Users ? $"{lblName.Text} has no direct roles. Roles through a team belong to the team, so select it under Teams."
+                    : $"{lblName.Text} has no roles.");
+                return;
+            }
             if (OtherTool.InstalledName(AssignerPluginName, OldAssignerPluginName) == OldAssignerPluginName)
             {
-                MessageBox.Show(this, $"The installed Role Assigner is too old to take roles over.\r\n\r\nUpdate it in the Tool Library. It is then called \"{AssignerPluginName}\".",
-                    "Update the Role Assigner", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _notice.Say(Tone.Warning, $"The installed Role Assigner is too old to take roles over. Update it in the Tool Library. It is then called \"{AssignerPluginName}\".");
                 return;
             }
             if (OnOutgoingMessage == null)
             {
-                MessageBox.Show(this, "This XrmToolBox can't pass anything on to another tool. Open the Role Assigner from the tool list instead.",
-                    "Can't open the Role Assigner", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _notice.Say(Tone.Warning, "This copy of XrmToolBox did not connect the tool-to-tool message bus, so the Role Assigner can't be opened from here. Open it from the tool list instead.");
                 return;
             }
             // If it isn't installed, the host says so.
@@ -418,6 +431,7 @@ namespace UserTeamRoleInspector
             }
 
             _pendingHandoff = null;
+            _notice.Clear();
 
             // Dropping the selection first means the repopulation below doesn't restore the old
             // one - which would cost a round trip loading a record we're about to replace.
@@ -440,10 +454,8 @@ namespace UserTeamRoleInspector
             if (index < 0)
             {
                 var noun = mode == PickerMode.Users ? "user" : "team";
-                MessageBox.Show(this,
-                    $"The {noun} '{handoff.Name}' was not found in this environment.\r\n\r\n" +
-                    $"It may have been deleted, or the sending tool may be connected to a different environment.",
-                    "Not found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _notice.Say(Tone.Warning, $"The {noun} '{handoff.Name}' was not found in this environment. It may have been deleted, " +
+                    "or the sending tool may be connected to a different environment.");
                 return;
             }
 
@@ -533,14 +545,14 @@ namespace UserTeamRoleInspector
         // ExecuteMethod, so none may get an overload.
 
         private void ExportUsers() => Export("Roles of all users", service => service.ExportUsers(),
-            table => $"{table.RecordCount:N0} users with {table.AssignmentCount:N0} role assignments were saved.",
+            table => $"{table.RecordCount:N0} users with {table.AssignmentCount:N0} role assignments",
             " Members of Microsoft Entra group teams only appear once they have used this environment.");
 
         private void ExportTeams() => Export("Roles of all teams", service => service.ExportTeams(),
-            table => $"{table.RecordCount:N0} teams with {table.AssignmentCount:N0} role assignments were saved.");
+            table => $"{table.RecordCount:N0} teams with {table.AssignmentCount:N0} role assignments");
 
         private void ExportBusinessUnits() => Export("Business unit hierarchy", service => service.ExportBusinessUnits(),
-            table => $"{table.RecordCount:N0} business units were saved.");
+            table => $"{table.RecordCount:N0} business units");
 
         private void ExportDrawio() => ExportDiagram("drawio", diagram => diagram.ToDrawio(),
             _ => " Open it with diagrams.net or draw.io Desktop.");
@@ -557,7 +569,7 @@ namespace UserTeamRoleInspector
             {
                 var text = draw(new BusinessUnitDiagram(table));
                 Save(text, new UTF8Encoding(false), ExportTable.FileName("Business unit hierarchy", environment, DateTime.Now, extension),
-                    $"{table.RecordCount:N0} business units were saved.\r\n\r\nOnly what you may read is in the file.{note(text)}");
+                    $"{table.RecordCount:N0} business units", note(text));
             });
         }
 
@@ -568,10 +580,10 @@ namespace UserTeamRoleInspector
             Run(SessionJob.Read, char.ToLowerInvariant(name[0]) + name.Substring(1), read, table => Save(
                 table.ToCsv(CultureInfo.CurrentCulture.TextInfo.ListSeparator), new UTF8Encoding(true),
                 ExportTable.FileName(name, environment, DateTime.Now),
-                $"{count(table)}\r\n\r\nOnly what you may read is in the file.{note}"));
+                count(table), note));
         }
 
-        private void Save(string content, Encoding encoding, string fileName, string done)
+        private void Save(string content, Encoding encoding, string fileName, string saved, string note)
         {
             var path = AskWhereToSave(this, fileName);
             while (path != null)
@@ -579,7 +591,7 @@ namespace UserTeamRoleInspector
                 try
                 {
                     File.WriteAllText(path, content, encoding);
-                    if (!IsDisposed) MessageBox.Show(this, $"{done}\r\n\r\n{path}", "Export saved", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    if (!IsDisposed) _notice.Say(Tone.Done, $"{saved} saved to {path}. Only what you may read is in the file.{note}");
                     return;
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -632,6 +644,8 @@ namespace UserTeamRoleInspector
             var locks = job != SessionJob.Detail;
             if (_session.Job == SessionJob.Detail && locks) Deselect();
             _session.TryStart(job, out var ticket);
+            if (locks || _saysDetailError) _notice.Clear();
+            _saysDetailError = false;
             var mode = _mode;
             var environment = string.IsNullOrEmpty(ConnectionDetail?.ConnectionName) ? "" : " from " + ConnectionDetail.ConnectionName;
             if (locks) SetLocked(true);
@@ -657,8 +671,7 @@ namespace UserTeamRoleInspector
                         catch (Exception e)
                         {
                             // What follows has to run in any case: another load or a handoff may be waiting.
-                            MessageBox.Show(this, $"The {what} could not be {(job == SessionJob.Read ? "saved" : "shown")}.\r\n\r\n{e.Message}", "Error",
-                                MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            _notice.Say(Tone.Error, $"The {what} could not be {(job == SessionJob.Read ? "saved" : "shown")}. {e.Message}");
                         }
                     }
                     else if (!switched)
@@ -670,16 +683,15 @@ namespace UserTeamRoleInspector
                             Deselect();
                             ShowNote($"The {what} could not be read. Select the row again to retry.");
                             Say("Could not read " + name);
+                            _saysDetailError = true;
                         }
                         // Another list failing says nothing about the one the handoff needs.
                         else if (job == SessionJob.Load && _pendingHandoff != null && ModeFor(_pendingHandoff) == mode) _pendingHandoff = null;
-                        MessageBox.Show(this, $"The {what} could not be loaded{environment}.\r\n\r\n{args.Error.Message}", "Load failed",
-                            MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        _notice.Say(Tone.Error, $"The {what} could not be loaded{environment}. {args.Error.Message}");
                     }
                     else if (job == SessionJob.Read)
                     {
-                        MessageBox.Show(this, "The connection or the user was switched while the export was being read, so nothing was saved.", "Export stopped",
-                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        _notice.Say(Tone.Warning, "The connection or the user was switched while the export was being read, so nothing was saved.");
                     }
 
                     if (!locks) return;
@@ -834,7 +846,6 @@ namespace UserTeamRoleInspector
             ArrangeHead();
             lblDirectHeader.Text = DirectTitle;
             lblTeamHeader.Text = TeamTitle;
-            _giveNote = "";
             SetGiveable(null, Guid.Empty, null, new Guid[0]);
             Say(note);
         }
@@ -856,7 +867,6 @@ namespace UserTeamRoleInspector
         {
             lblFacts.Text = $"{lblFacts.Text} {facts}".TrimStart();
             ArrangeHead();
-            DeselectGrids();
             lblDirectHeader.Text = $"{DirectTitle}  {own:N0}";
             lblTeamHeader.Text = $"{TeamTitle}  {derived:N0}";
             Say(headline);
@@ -865,15 +875,10 @@ namespace UserTeamRoleInspector
         /// <summary>What the action bar says is on screen.</summary>
         private void Say(string headline)
         {
-            _headline = headline;
             var name = ConnectionDetail == null ? "" : ConnectionDetail.ConnectionName + ". ";
-            bar.Say(_headline, $"{name}This tool only reads.{_giveNote}", EnvironmentInfo.IsProduction(ConnectionDetail));
+            // Never red: nothing in Production can be changed here.
+            bar.Say(headline, $"{name}This tool only reads.", isProduction: false);
         }
-
-        private string _headline = "";
-
-        /// <summary>Which of the shown roles others can get, if not all of them.</summary>
-        private string _giveNote = "";
 
         private void PopulateDetail(UserRoleInspectionResult result)
         {
@@ -882,7 +887,6 @@ namespace UserTeamRoleInspector
             var direct = result.Assignments.Where(a => a.Source == AssignmentSource.Direct).ToList();
             var team = result.Assignments.Where(a => a.Source == AssignmentSource.Team).ToList();
 
-            if (direct.Count > 0 && team.Count > 0) _giveNote = $" Others can be given the {CountOf(direct.Count, "direct role")}.";
             foreach (var a in direct)
                 dgvDirect.Rows.Add(a.RoleName, Unit(a.RoleBusinessUnitName, a.RoleBusinessUnitId, result.HomeBusinessUnitId));
             foreach (var a in team)
@@ -920,7 +924,7 @@ namespace UserTeamRoleInspector
             foreach (var t in result.Teams)
                 dgvTeam.Rows.Add(t.Name, t.BusinessUnitName, t.TeamType, t.Members.Count);
             ShowCounts($"{CountOf(result.AllUsers().Count, "user")} and {CountOf(result.Teams.Count, "team")} with {result.RoleName}",
-                CardRows.Holders(result), result.Users.Count + result.Teams.Sum(t => t.Members.Count), result.Teams.Count);
+                $"{CardRows.Holders(result)} {CardRows.OtherCopies(_allRoles, result.RoleId)}".TrimEnd(), result.Users.Count + result.Teams.Sum(t => t.Members.Count), result.Teams.Count);
 
             cardList.SetRows(CardRows.ForRole(result));
             ShowHierarchy(CardRows.HierarchyForRole(_businessUnits, result), result.BusinessUnitId);
@@ -978,7 +982,7 @@ namespace UserTeamRoleInspector
             var total = ByMode(_allUsers.Count, _allTeams.Count, _allRoles.Count);
             var empty = lbUsers.Items.Count > 0 || _session.Job == SessionJob.Load ? "" : WhyEmpty();
 
-            btnExport.Enabled = _session.Phase == SessionPhase.Ready;
+            btnExport.Enabled = btnGiveRoles.Enabled = _session.Phase == SessionPhase.Ready;
             lblEmpty.Text = empty;
             lblEmpty.Visible = empty.Length > 0;
             lbUsers.AccessibleDescription = empty;

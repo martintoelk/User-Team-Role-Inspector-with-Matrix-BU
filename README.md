@@ -26,7 +26,7 @@ plugin.
 - **Load / Refresh** (F5) loads the list that is open; a text filter above it narrows by name or
   Business Unit, and a **Hide disabled users** checkbox (checked by default) excludes disabled
   users from the list. Both persist across reloads. Each row shows the user's **Business Unit**
-  alongside separate **Direct** and **Through teams** role counts.
+  alongside separate **Direct** and **Through Teams** role counts.
 - Selecting a user loads their detail: name, **Business Unit**, a **Disabled** badge for disabled
   users, and how many roles they hold directly and through teams. The counts only show once they
   were read, so a missing number never looks like "no roles".
@@ -65,9 +65,9 @@ plugin.
 - Only the copy you picked counts. The same role in another business unit is another row.
 - Disabled users are listed and marked. Records your privileges hide are missing from the counts.
 
-### Give these roles to others
+### Give the direct roles to others
 
-Select a user or team and click **Give these roles to others** at the bottom. The
+Select a user or team and click **Give the direct roles to others** at the bottom. The
 [Modernized BU Security Role Assigner](https://github.com/martintoelk/Modernized-BU-Security-Role-Assigner)
 opens on the same connection with these roles checked. You choose there who gets them, and nothing
 changes before you confirm. For a user only the direct roles are taken over; roles through a team
@@ -177,7 +177,7 @@ See `CONTEXT.md` for the full glossary; the short version:
 | Term | Meaning |
 |------|---------|
 | Direct Assignment | A role associated straight to the user (`systemuserroles`) |
-| Team-Derived Assignment ("Through teams" on screen) | A role the user holds via a team they're a member of (`teammembership` + `teamroles`); carries the source team as part of its identity |
+| Team-Derived Assignment ("Through Teams" on screen) | A role the user holds via a team they're a member of (`teammembership` + `teamroles`); carries the source team as part of its identity |
 | Role Business Unit | The business unit that owns that specific role instance |
 | Team Business Unit | The business unit the source team belongs to |
 | User Home Business Unit | The business unit the selected user belongs to |

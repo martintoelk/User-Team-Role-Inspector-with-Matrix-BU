@@ -27,6 +27,9 @@ leaves the tool usable, and a switched connection only raises `ConnectionUpdated
   permissions tool, a zero is a claim.
 - `Look.cs` is the design shared by all six role tools, and `EnvironmentInfo.cs` names the environment. Both are the
   same files, the second apart from its namespace, in all three XrmToolBox tools. No other file sets a colour of its own.
+- `Notice.cs` decides what the line below the toolbar says: errors, what was saved, and what is missing before a
+  button can work. The same file, apart from its namespace, is in the other two tools. Only a question is a box.
+- A role is one business unit's copy. `CardRows.OtherCopies` says how many others there are.
 - An empty list says why, in the list and beside it (`WhyEmpty`).
 - `CardListView` paints itself, so whatever it shows must also reach `CardRow.Spoken`, which its
   accessible rows read out, and must look right with `_highContrast` on.
@@ -36,7 +39,7 @@ leaves the tool usable, and a switched connection only raises `ConnectionUpdated
 ## Inter-tool handoff
 
 `UserTeamRoleInspectorControl` implements XrmToolBox's `IMessageBusHost` so "Modernized BU Security
-Role Assigner" can open this tool on a specific team or user, and so that **Give these roles to
+Role Assigner" can open this tool on a specific team or user, and so that **Give the direct roles to
 others** can open the Assigner with a user's or team's roles.
 
 - Sending: the payload holds the record and role ids; the Assigner reads the names again. `OtherTool`

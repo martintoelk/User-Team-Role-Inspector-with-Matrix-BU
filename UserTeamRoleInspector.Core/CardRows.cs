@@ -177,6 +177,20 @@ namespace UserTeamRoleInspector.Core
                 + (disabled == 0 ? "." : $". {Count(disabled, "of them is", "of them are")} disabled.");
         }
 
+        /// <summary>
+        /// Every business unit has its own copy of a role, and only one of them is shown. So a short list of holders
+        /// must not look as if nobody else had the role. Empty if there are no other copies.
+        /// </summary>
+        public static string OtherCopies(IList<RoleItem> roles, Guid roleId)
+        {
+            var root = roles.FirstOrDefault(r => r.Id == roleId)?.RootId;
+            var others = roles.Where(r => r.RootId == root && r.Id != roleId).ToList();
+            var used = others.Count(r => r.UserCount + r.TeamCount > 0);
+            return others.Count == 0 ? ""
+                : $"Not counted: {Count(others.Count, "copy", "copies")} of this role in other business units, "
+                    + (used == 0 ? "which nobody has." : used == others.Count ? others.Count == 1 ? "in use." : "all in use." : $"{used:N0} of them in use.");
+        }
+
         public static string Count(int count, string one, string many) => $"{count:N0} {(count == 1 ? one : many)}";
 
         /// <summary>The business units as a tree, marked with the user's own one and the roles that belong to each.</summary>

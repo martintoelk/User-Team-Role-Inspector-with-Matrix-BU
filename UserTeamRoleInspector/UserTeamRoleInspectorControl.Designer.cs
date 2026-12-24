@@ -21,6 +21,8 @@ namespace UserTeamRoleInspector
         private ToolStripControlHost tshIgnoreAgentTeams;
         private ToolStripControlHost tshIgnoreAccessTeams;
         private ToolStripLabel tslEnvironment;
+        private MessageLine lineResult;
+        private LookButton btnShowResult;
 
         private TableLayoutPanel mainLayout;
 
@@ -80,6 +82,9 @@ namespace UserTeamRoleInspector
             {
                 this.tsbLoad, this.tshHideDisabled, this.tshHideUnused, this.tshIgnoreAgentTeams, this.tshIgnoreAccessTeams, this.tslEnvironment
             });
+
+            this.btnShowResult = new LookButton { Text = "&Show result" };
+            this.lineResult = new MessageLine(this.btnShowResult);
 
             // ---- Left ----
             this.tsbUsers = NewButton("Users", "Show users and the roles they have.", this.tsbUsers_Click);
@@ -180,7 +185,7 @@ namespace UserTeamRoleInspector
             this.btnExport = new LookButton { Text = "&Export", IsQuiet = true, Enabled = false, AccessibleRole = AccessibleRole.ButtonDropDown };
             this.btnExport.Click += this.btnExport_Click;
             this.toolTip.SetToolTip(this.btnExport, "Saves a CSV file for Excel, or a diagram. It holds everything you may read, also what is hidden or ignored here.");
-            this.btnGiveRoles = new LookButton { Text = "&Give these roles to others", Enabled = false };
+            this.btnGiveRoles = new LookButton { Text = "&Give roles to others", Enabled = false };
             this.btnGiveRoles.Click += this.btnGiveRoles_Click;
             this.toolTip.SetToolTip(this.btnGiveRoles,
                 "Opens the Role Assigner with the direct roles of the selected user, or the roles of the selected team, checked.\r\n" +
@@ -205,8 +210,9 @@ namespace UserTeamRoleInspector
             // Docked controls added last sit outermost.
             this.Controls.Add(this.mainLayout);
             this.Controls.Add(this.bar);
+            this.Controls.Add(this.lineResult);
             this.Controls.Add(this.toolStrip);
-            SetTabOrder(this.toolStrip, this.mainLayout, this.bar);
+            SetTabOrder(this.toolStrip, this.lineResult, this.mainLayout, this.bar);
             this.Name = "UserTeamRoleInspectorControl";
             this.Size = new Size(820, 560);
 
@@ -279,8 +285,6 @@ namespace UserTeamRoleInspector
             };
             grid.ColumnHeaderMouseClick += Grid_ColumnHeaderMouseClick;
             Look.Style(grid);
-            grid.DefaultCellStyle.Font = Look.Body;
-            grid.DefaultCellStyle.Padding = grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(Look.Px(6), 0, 0, 0);
             return grid;
         }
 

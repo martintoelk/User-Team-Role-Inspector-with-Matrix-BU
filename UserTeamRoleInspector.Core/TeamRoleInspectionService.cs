@@ -260,6 +260,7 @@ namespace UserTeamRoleInspector.Core
                 .Select(r => new RoleItem
                 {
                     Id = r.Id,
+                    RootId = r.ParentRootRoleId?.Id ?? r.Id,
                     Name = r.Name,
                     BusinessUnitId = r.BusinessUnitId?.Id ?? Guid.Empty,
                     BusinessUnitName = r.BusinessUnitId?.Name ?? string.Empty,
@@ -620,7 +621,7 @@ namespace UserTeamRoleInspector.Core
             ReadAll<Team>(Team.EntityLogicalName, Team.Fields.TeamId, Team.Fields.Name, Team.Fields.BusinessUnitId, Team.Fields.TeamType);
 
         private Dictionary<Guid, Role> ReadRoles() =>
-            ReadAll<Role>(Role.EntityLogicalName, Role.Fields.RoleId, Role.Fields.Name, Role.Fields.BusinessUnitId).ToDictionary(r => r.Id);
+            ReadAll<Role>(Role.EntityLogicalName, Role.Fields.RoleId, Role.Fields.Name, Role.Fields.BusinessUnitId, Role.Fields.ParentRootRoleId).ToDictionary(r => r.Id);
 
         /// <summary>The role ids of each team.</summary>
         private ILookup<Guid, Guid> ReadTeamRoles() =>

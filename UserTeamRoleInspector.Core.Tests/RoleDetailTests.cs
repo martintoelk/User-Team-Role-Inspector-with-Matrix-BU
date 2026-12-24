@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Microsoft.Xrm.Sdk;
 using Xunit;
 
 namespace UserTeamRoleInspector.Core.Tests
@@ -37,6 +38,22 @@ namespace UserTeamRoleInspector.Core.Tests
             var roles = new TeamRoleInspectionService(_fake).RetrieveRoles();
 
             Assert.Equal(new[] { "Support|Root|0|0", "Support|Sales|1|2" }, roles.Select(r => $"{r.Name}|{r.BusinessUnitName}|{r.UserCount}|{r.TeamCount}"));
+        }
+
+        [Fact]
+        public void OtherCopies_AreFoundByTheRootRole_NotByName()
+        {
+            var sales = _fake.SeedRole(Guid.NewGuid(), "Support", Sales, "Sales");
+            sales["parentrootroleid"] = new EntityReference("role", _role);
+            var renamed = _fake.SeedRole(Guid.NewGuid(), "Renamed", Root, "Root");
+            renamed["parentrootroleid"] = new EntityReference("role", _role);
+            string Text(Guid role) => CardRows.OtherCopies(new TeamRoleInspectionService(_fake).RetrieveRoles(), role);
+
+            Assert.Equal("", Text(_unused));
+            Assert.Equal("Not counted: 2 copies of this role in other business units, which nobody has.", Text(_role));
+            Assert.Equal("Not counted: 2 copies of this role in other business units, 1 of them in use.", Text(sales.Id));
+            _fake.SeedUserRole(Guid.NewGuid(), renamed.Id);
+            Assert.Equal("Not counted: 2 copies of this role in other business units, all in use.", Text(sales.Id));
         }
 
         [Fact]

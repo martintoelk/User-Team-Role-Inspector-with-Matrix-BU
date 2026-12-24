@@ -110,6 +110,8 @@ namespace UserTeamRoleInspector.Core
     public class RoleItem
     {
         public Guid Id { get; set; }
+        /// <summary>The same for all copies of a role.</summary>
+        public Guid RootId { get; set; }
         public string Name { get; set; }
         public Guid BusinessUnitId { get; set; }
         public string BusinessUnitName { get; set; }

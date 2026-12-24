@@ -23,7 +23,7 @@ A security role the user effectively holds because it's associated (via `teamrol
 team the user is a member of (via `teammembership`). Carries the source team as part of its
 identity, not just the role.
 _Avoid_: Inherited role, indirect role. "Team-Derived" is the term in code and docs; on screen it
-says "Through teams", the same words as in the Power Platform ToolBox version.
+says "Through Teams", the same words as in the Power Platform ToolBox version.
 
 **Assignment**:
 The umbrella term for a row in the inspector's results: either a Direct Assignment or a
@@ -57,7 +57,7 @@ role's own Business Unit, same as a Direct Assignment.
 **Handoff**:
 A message between this tool and "Modernized BU Security Role Assigner". The Assigner sends one from
 its **Inspect in Role Inspector** button to open this tool on a team or user. This tool sends one from
-**Give these roles to others...**, which adds the ids of the roles to take over. It arrives through XrmToolBox's `IMessageBusHost` broker as a string payload
+**Give the direct roles to others**, which adds the ids of the roles to take over. It arrives through XrmToolBox's `IMessageBusHost` broker as a string payload
 (`RoleHandoff`), not an object: the two tools are separately built assemblies that cannot name
 each other's types. The host cold-launches this tool if it isn't open, and delivers the message
 *immediately* after showing it — possibly before there is a connection or any loaded data — so a
