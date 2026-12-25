@@ -5,6 +5,19 @@ using AddonMirror;
 
 namespace UserTeamRoleInspector.Core
 {
+    /// <summary>A word beside the name of a record.</summary>
+    public sealed class Remark
+    {
+        internal Remark(string text, bool isBad = false)
+        {
+            Text = text;
+            IsBad = isBad;
+        }
+
+        public string Text { get; }
+        public bool IsBad { get; }
+    }
+
     /// <summary>What the record that somebody asked for needs next.</summary>
     public enum NextStep
     {
@@ -59,6 +72,8 @@ namespace UserTeamRoleInspector.Core
     {
         private readonly Dictionary<Mode, IReadOnlyList<IRecord>> _lists = new Dictionary<Mode, IReadOnlyList<IRecord>>();
         private bool _hadLists;
+        /// <summary>Names that several users have.</summary>
+        private HashSet<string> _shared = new HashSet<string>();
 
         public Mode Mode { get; private set; }
 
@@ -168,6 +183,7 @@ namespace UserTeamRoleInspector.Core
         {
             _lists[mode] = list;
             _hadLists = true;
+            if (mode == Mode.User) _shared = new HashSet<string>(list.GroupBy(record => record.Name ?? "").Where(same => same.Count() > 1).Select(same => same.Key));
             // One that is not there any more could not be seen or taken back.
             if (mode == Mode && Solution != null) Solution = Solutions?.FirstOrDefault(one => one.Id == Solution.Id);
             Units = units;
@@ -310,25 +326,64 @@ namespace UserTeamRoleInspector.Core
         /// <summary>Without what the checkboxes and the solution hide, whatever is searched for.</summary>
         public List<IRecord> Visible() => List.Where(record => !IsHidden(record)).ToList();
 
-        /// <summary>The rows to pick from: every word is in the name or the business unit.</summary>
+        /// <summary>What a team is, unless it is an ordinary owner team.</summary>
+        private static string KindOf(IRecord record) => !(record is TeamItem team) ? "" : team.IsGroupTeam ? "Entra group" : team.IsAccessTeam ? "access team" : "";
+
+        private static bool Matches(IEnumerable<string> words, params string[] texts) => words.All(word => texts.Any(text => MirrorModel.Has(text, word)));
+
+        private static bool IsFound(IRecord record, string[] words) =>
+            Matches(words, record.Name, record.BusinessUnitName, (record as UserItem)?.SignInName, KindOf(record), record is UserItem user && user.IsDisabled ? "disabled" : "");
+
+        /// <summary>Empty values are no values, so they stay last in both directions.</summary>
+        internal static IOrderedEnumerable<T> Sorted<T>(IEnumerable<T> rows, Func<T, string> text, bool isDown)
+        {
+            var order = StringComparer.CurrentCultureIgnoreCase;
+            var filled = rows.OrderBy(row => string.IsNullOrEmpty(text(row)));
+            return isDown ? filled.ThenByDescending(text, order) : filled.ThenBy(text, order);
+        }
+
+        /// <summary>Why there is no row.</summary>
+        public string WhyNoRecords
+        {
+            get
+            {
+                if (!HasList(Mode)) return $"Click Load / Refresh to read the {NounOf(Mode)}s.";
+                var words = MirrorModel.WordsIn(Find);
+                var hidden = words.Length == 0 ? 0 : List.Count(record => IsHidden(record) && IsFound(record, words));
+                return $"No {NounOf(Mode)} matches the search or filters." + (hidden > 0 ? $" The filters hide {hidden:N0} that the search would find." : "");
+            }
+        }
+
+        /// <summary>The rows to pick from: every word is in what the row can show.</summary>
         public List<IRecord> Rows()
         {
             var words = MirrorModel.WordsIn(Find);
-            var rows = Visible().Where(record => words.All(word => MirrorModel.Has(record.Name, word) || MirrorModel.Has(record.BusinessUnitName, word)));
+            var rows = Visible().Where(record => IsFound(record, words));
             // The lists come by name and then business unit, and sorting keeps that order for equal rows.
             var by = Columns[SortedBy];
             var isDown = IsSortedDown;
             if (by.IsNumber) rows = isDown ? rows.OrderByDescending(by.Count) : rows.OrderBy(by.Count);
-            else if (SortedBy > 0 || isDown) rows = isDown ? rows.OrderByDescending(by.Text, StringComparer.CurrentCultureIgnoreCase) : rows.OrderBy(by.Text, StringComparer.CurrentCultureIgnoreCase);
+            else if (SortedBy > 0 || isDown) rows = Sorted(rows, by.Text, isDown);
             return rows.ToList();
         }
 
         public string CellOf(IRecord record, int column) => Columns[column].Text(record);
 
-        /// <summary>Stands behind the name.</summary>
-        public static string RemarkOf(IRecord record) => record is UserItem user && user.IsDisabled ? "disabled" : "";
+        /// <summary>Stand behind the name.</summary>
+        public IReadOnlyList<Remark> RemarksOf(IRecord record)
+        {
+            var remarks = new List<Remark>();
+            var user = record as UserItem;
+            if (user?.IsDisabled == true) remarks.Add(new Remark("disabled", isBad: true));
+            if (KindOf(record).Length > 0) remarks.Add(new Remark(KindOf(record)));
+            if (string.IsNullOrEmpty(user?.SignInName)) return remarks;
+            // Only where it helps: to tell two people apart, or to say why the search found somebody. Last, so that it is cut first.
+            var words = MirrorModel.WordsIn(Find);
+            if (_shared.Contains(user.Name ?? "") || !Matches(words, user.Name, user.BusinessUnitName, user.IsDisabled ? "disabled" : "")) remarks.Add(new Remark(user.SignInName));
+            return remarks;
+        }
 
         /// <summary>The whole row in words, because that is what a screen reader gets.</summary>
-        public string Spoken(IRecord record) => string.Join(", ", new[] { record.Name, RemarkOf(record) }.Concat(Columns.Skip(1).Select(column => column.Spoken(record))).Where(text => !string.IsNullOrEmpty(text)));
+        public string Spoken(IRecord record) => string.Join(", ", new[] { record.Name }.Concat(RemarksOf(record).Select(remark => remark.Text)).Concat(Columns.Skip(1).Select(column => column.Spoken(record))).Where(text => !string.IsNullOrEmpty(text)));
     }
 }

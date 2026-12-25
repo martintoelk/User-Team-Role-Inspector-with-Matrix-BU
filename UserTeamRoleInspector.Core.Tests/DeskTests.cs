@@ -73,6 +73,47 @@ namespace UserTeamRoleInspector.Core.Tests
         }
 
         [Fact]
+        public void Rows_AreFoundBySignInNameAndKind_AndSayWhy()
+        {
+            UserItem User(string name, string signIn, bool isDisabled = false) => new UserItem { Id = Guid.NewGuid(), Name = name, SignInName = signIn, IsDisabled = isDisabled };
+            var desk = new Desk { HidesDisabled = false, IgnoresAccessTeams = false };
+            desk.Loaded(Mode.User, new IRecord[] { User("Ann", "ann@contoso.com"), User("Ann", "ann2@contoso.com", true), User("Bo", "bo@contoso.com") }, new BusinessUnitItem[0], null);
+            string[] Found(string find)
+            {
+                desk.Find = find;
+                return desk.Rows().Select(row => string.Join(" | ", new[] { row.Name }.Concat(desk.RemarksOf(row).Select(remark => remark.Text)))).ToArray();
+            }
+
+            // Only people with the same name need it, and those who were found by just that.
+            Assert.Equal(new[] { "Ann | ann@contoso.com", "Ann | disabled | ann2@contoso.com", "Bo" }, Found(""));
+            Assert.Equal(new[] { "Bo" }, Found("bo"));
+            Assert.Equal(new[] { "Bo | bo@contoso.com" }, Found("BO@"));
+            Assert.Equal(new[] { "Ann | disabled | ann2@contoso.com" }, Found("disabled"));
+            desk.HidesDisabled = true;
+            Assert.Empty(Found("ann2"));
+            Assert.Equal("No user matches the search or filters. The filters hide 1 that the search would find.", desk.WhyNoRecords);
+            Found("zzz");
+            Assert.Equal("No user matches the search or filters.", desk.WhyNoRecords);
+
+            desk.Open(Mode.Team);
+            desk.Loaded(Mode.Team, new IRecord[] { new TeamItem { Id = Guid.NewGuid(), Name = "Owner" }, new TeamItem { Id = Guid.NewGuid(), Name = "Group", IsGroupTeam = true }, new TeamItem { Id = Guid.NewGuid(), Name = "Deal", IsAccessTeam = true } }, new BusinessUnitItem[0], null);
+            Assert.Equal(new[] { "Owner", "Group | Entra group", "Deal | access team" }, Found(""));
+            Assert.Equal(new[] { "Group | Entra group" }, Found("entra"));
+        }
+
+        [Theory]
+        [InlineData(false, "ab--")]
+        [InlineData(true, "ba--")]
+        public void Rows_WithoutABusinessUnit_AreLastInBothDirections(bool isDown, string expected)
+        {
+            var desk = new Desk();
+            desk.Loaded(Mode.User, new[] { "", "b", null, "a" }.Select(unit => (IRecord)new UserItem { Id = Guid.NewGuid(), Name = "X", BusinessUnitName = unit }).ToList(), new BusinessUnitItem[0], null);
+            desk.Sort(1);
+            if (isDown) desk.Sort(1);
+            Assert.Equal(expected, string.Concat(desk.Rows().Select(row => string.IsNullOrEmpty(row.BusinessUnitName) ? "-" : row.BusinessUnitName)));
+        }
+
+        [Fact]
         public void ASolution_ShowsOnlyItsRoles_ButNeverHidesTheChosenOne_AndIsGoneWithTheNextList()
         {
             var crm = new SolutionItem { Id = Guid.NewGuid(), Name = "CRM" };

@@ -24,7 +24,8 @@ plugin.
 
 - **Load / Refresh** (F5) loads the list that is open. The first click on **Users**, **Teams** or **Roles** loads that
   one. A refresh drops the other lists too, because they are just as old.
-- The search finds all words, in names and business units. Click a column head to sort by name, business unit or
+- The search finds all words, in names and business units, in the sign-in name of a user and in the kind of a team, such
+  as `entra group`. If the filters hide what it would find, the empty list says so. Click a column head to sort by name, business unit or
   the numbers, and again to turn the order around.
 - **Hide disabled users**, **Ignore agent teams** (their description contains `power virtual agents`), **Ignore access
   teams** and **Hide roles that nobody has** are checked at first. They read nothing again.
@@ -38,9 +39,11 @@ plugin.
 
 - **List** has one group for direct roles and one per team, each with its count and business unit. **(own)** marks the
   user's or team's own business unit. Click a column head to sort. The search keeps a whole team if the team matches.
-- **Hierarchy** shows the business units as a tree. For a user or team it marks their own business unit and names
-  their roles at the business unit each role belongs to. Depending on its access levels, a role can also reach others.
-  For a role it shows where its users and teams are.
+- **Hierarchy** shows the business units as a tree, with the roles of the user or team at the business unit each role
+  belongs to, and how they have it. Their own business unit is marked. For a role, it shows its users and teams. Click
+  one to go on with it. Depending on its access levels, a role can also reach other business units.
+  In a tree of more than 20 business units, those that have nothing to do with the record are folded away. The search
+  above goes through all of it, also through what is folded. Left and Right close and open.
 - The numbers only show once everything was read, so a missing number never looks like "no roles".
 - If the list and the answer count differently, the tool says so. Then something changed since loading, or your
   privileges hide some records.
@@ -161,7 +164,7 @@ See `CONTEXT.md` for the full glossary; the short version:
 | `UserTeamRoleInspector.Core/ToolSession.cs` | State machine: which connection the rows belong to and which read may run or be shown |
 | `UserTeamRoleInspector.Core/Desk.cs` | State machine: the lists, the record that is shown or being read, and the one that was asked for |
 | `UserTeamRoleInspector.Core/Answer.cs` | Everything about one record, in sentences and groups |
-| `UserTeamRoleInspector.Core/HierarchyRows.cs` | The tree of business units and what a screen reader says for each row; keyboard movement between rows |
+| `UserTeamRoleInspector.Core/UnitTree.cs` | State machine: the tree of business units, what is folded, the search, and what a screen reader says for each row |
 | `UserTeamRoleInspector.Core/Mirror*.cs` | The shared Mirror design without a screen; this tool uses its search and texts |
 | `UserTeamRoleInspector.Core/RoleHandoff.cs` | The payload both role tools send each other over the message bus |
 | `UserTeamRoleInspector.Core/UserTeamRoleInspector.Core.csproj` | Class library (net48), no WinForms/XTB dependency |
@@ -170,7 +173,7 @@ See `CONTEXT.md` for the full glossary; the short version:
 | `UserTeamRoleInspector/UserTeamRoleInspectorControl.Designer.cs` | Toolbar, buttons and message lines |
 | `UserTeamRoleInspector/InspectorView.cs` | The screen: sentence, list and answer |
 | `UserTeamRoleInspector/OtherTool.cs` | Finds the installed Role Assigner under its new or old name |
-| `UserTeamRoleInspector/HierarchyList.cs` | Self-drawn, self-scrolling tree |
+| `UserTeamRoleInspector/UnitList.cs` | Shows that tree as rows of a list |
 | `UserTeamRoleInspector/Look.cs`, `Mirror*.cs`, `StopBar.cs` | The design shared by all XrmToolBox role tools |
 | `UserTeamRoleInspector/EnvironmentInfo.cs` | How the connected environment is named, and whether it is production |
 | `UserTeamRoleInspector/UserTeamRoleInspector.csproj` | SDK-style project (net48, WinForms), references Core |

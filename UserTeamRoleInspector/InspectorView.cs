@@ -282,7 +282,7 @@ namespace UserTeamRoleInspector
             return this.Px(48);
         }
 
-        protected void PlaceNone(int top) => _none.SetBounds(this.Px(16), top + this.Px(8), Width - this.Px(28), this.Px(44));
+        protected void PlaceNone(int top) => _none.SetBounds(this.Px(16), top + this.Px(8), Width - this.Px(28), this.Px(80));
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -357,12 +357,14 @@ namespace UserTeamRoleInspector
             SetFind(_desk.Find);
             int all = _desk.List.Count, visible = _desk.Visible().Count;
             var hasList = _desk.HasList(_desk.Mode);
-            Find.Say(!hasList ? $"Search {noun}s" : visible == all ? $"Search {all:N0} {noun}s" : $"Search {visible:N0} of {all:N0} {noun}s", $"Search {noun}s");
+            // The business unit of a role stands right beside it.
+            var what = noun + (_desk.Mode == Mode.Role ? "s or business units" : "s");
+            Find.Say(!hasList ? $"Search {what}" : visible == all ? $"Search {all:N0} {what}" : $"Search {visible:N0} of {all:N0} {what}", $"Search {what}");
             _solution.IsShown = _solution.Visible = hasList && _desk.Solutions?.Count != 0;
             _solution.Say(AllSolutions, _desk.Solution?.Name);
             _list.AccessibleName = noun == "user" ? "Users" : noun == "team" ? "Teams" : "Roles";
             _list.Fill();
-            SayNone(_list.VirtualListSize > 0 ? "" : hasList ? $"No {noun} matches the search or filters." : $"Click Load / Refresh to read the {noun}s.");
+            SayNone(_list.VirtualListSize > 0 ? "" : _desk.WhyNoRecords);
             PerformLayout();
         }
 
@@ -486,14 +488,13 @@ namespace UserTeamRoleInspector
 
         protected override string NameOf(int index) => _rows[index].Name ?? "";
 
-        protected override string FullText(int index) => string.Join("\n", Enumerable.Range(0, 2).Select(i => _desk.CellOf(_rows[index], i)).Where(text => text.Length > 0));
+        protected override string FullText(int index) => string.Join("\n", new[] { NameOf(index) }.Concat(_desk.RemarksOf(_rows[index]).Select(remark => remark.Text)).Concat(new[] { _desk.CellOf(_rows[index], 1) }).Where(text => text.Length > 0));
 
         protected override ListViewItem MakeItem(int index) => new ListViewItem(new[] { _desk.Spoken(_rows[index]) }.Concat(Enumerable.Range(1, ColumnCount - 1).Select(i => _desk.CellOf(_rows[index], i))).ToArray());
 
         protected override bool IsCut(int index)
         {
-            var remark = Desk.RemarkOf(_rows[index]);
-            return Draw.WidthOf(NameOf(index), Look.Strong) + (remark.Length > 0 ? Draw.WidthOf(remark, Look.Small) + this.Px(8) : 0) + this.Px(22) > Columns[0].Width
+            return Draw.WidthOf(NameOf(index), Look.Strong) + _desk.RemarksOf(_rows[index]).Sum(remark => Draw.WidthOf(remark.Text, Look.Small) + this.Px(8)) + this.Px(22) > Columns[0].Width
                 || Draw.WidthOf(_desk.CellOf(_rows[index], 1), Look.Small) + this.Px(14) > Columns[1].Width;
         }
 
@@ -541,12 +542,21 @@ namespace UserTeamRoleInspector
             }
             var inner = new Rectangle(cell.X + this.Px(14), cell.Y, cell.Width - this.Px(18), cell.Height);
             var isSame = record is RoleItem && e.ItemIndex > 0 && NameOf(e.ItemIndex - 1) == text;
-            var remark = Desk.RemarkOf(record);
             var font = isChosen ? Look.Strong : Look.Body;
-            var beside = remark.Length > 0 ? Math.Min(Draw.WidthOf(remark, Look.Small) + 1, inner.Width / 2) : 0;
-            var width = Math.Min(Draw.WidthOf(text, font) + 1, inner.Width - (beside > 0 ? beside + this.Px(8) : 0));
+            var remarks = _desk.RemarksOf(record);
+            var gap = this.Px(8);
+            // The name only gives way to a warning. The rest is cut off first.
+            var beside = remarks.Where(remark => remark.IsBad).Sum(remark => Draw.WidthOf(remark.Text, Look.Small) + 1 + gap);
+            var width = Math.Min(Draw.WidthOf(text, font) + 1, inner.Width - beside);
             Draw.Marked(g, text, font, isChosen ? Look.OnLead : isSame ? Look.InkMuted : Look.Ink, new Rectangle(inner.X, inner.Y, width, inner.Height), _desk.Find, isOnLead: isChosen);
-            if (beside > 0) Look.Text(g, remark, Look.Small, isChosen ? Look.OnLead : Look.Loss, new Rectangle(inner.X + width + this.Px(8), inner.Y, beside, inner.Height));
+            var left = inner.X + width + gap;
+            foreach (var remark in remarks)
+            {
+                var room = Math.Min(Draw.WidthOf(remark.Text, Look.Small) + 1, inner.Right - left);
+                if (room < this.Px(20)) break;
+                Draw.Marked(g, remark.Text, Look.Small, isChosen ? Look.OnLead : remark.IsBad ? Look.Loss : Look.InkMuted, new Rectangle(left, inner.Y, room, inner.Height), _desk.Find, isOnLead: isChosen);
+                left += room + gap;
+            }
         }
 
         protected override void OnSizeChanged(EventArgs e)
@@ -574,39 +584,58 @@ namespace UserTeamRoleInspector
         private readonly Desk _desk;
         private readonly Segments _views;
         private readonly AnswerList _list = new AnswerList();
-        private readonly HierarchyList _tree = new HierarchyList { Visible = false };
+        private readonly LinkButton _all = new LinkButton { Visible = false };
+        private readonly Label _places = new Label { AutoSize = false, UseMnemonic = false, Font = Look.Small, Visible = false };
+        private readonly UnitList _tree = new UnitList { Visible = false };
         private readonly Label _note = new Label { AutoSize = false, UseMnemonic = false, Font = Look.Small };
         private Answer _shown;
+        private IList<BusinessUnitItem> _shownUnits;
         private bool _isTree;
+        /// <summary>What is searched for in the view that is not open.</summary>
+        private string _otherFind = "";
 
         public AnswerPane(Desk desk) : base(Look.Surface)
         {
             _desk = desk;
             _views = new Segments(new[] { "List", "Hierarchy" }, index =>
             {
-                _isTree = index == 1;
+                if (_isTree == (index == 1)) return;
+                _isTree = !_isTree;
+                var find = Find.Text;
+                SetFind(_otherFind);
+                _otherFind = find;
                 ShowRows();
             }) { AccessibleName = "How to show it" };
             _views.Show(0);
             _list.Asked += target => Asked?.Invoke(target);
             _list.Sorted += (s, e) => ShowRows();
-            Build(_views, _list, _tree, _note);
+            _tree.Asked += target => Asked?.Invoke(target);
+            _tree.Changed += (s, e) => ShowRows();
+            _all.Click += (s, e) => _tree.TurnAll();
+            Build(_views, _all, _places, _list, _tree, _note);
         }
 
         public event Action<Target> Asked;
 
         protected override Control List => _isTree ? (Control)_tree : _list;
 
-        protected override void OnFind(string text) => ShowRows();
+        protected override void OnFind(string text)
+        {
+            if (_isTree) _tree.Search(text);
+            ShowRows();
+        }
 
         /// <summary>Another answer, or none yet.</summary>
         public void Reload()
         {
-            if (_shown != _desk.Answer)
+            if (_shown != _desk.Answer || _shownUnits != _desk.Units)
             {
                 _shown = _desk.Answer;
+                _shownUnits = _desk.Units;
                 SetFind("");
+                _otherFind = "";
                 _list.SortByName();
+                _tree.Start(new UnitTree(_desk.Units, _shown?.Marks));
             }
             ShowRows();
         }
@@ -616,11 +645,22 @@ namespace UserTeamRoleInspector
             var answer = _desk.Answer;
             _list.Visible = !_isTree;
             _tree.Visible = _isTree;
-            Find.Visible = !_isTree && answer != null;
+            var hasTree = _isTree && !_desk.IsReading && _desk.UnitsError == null;
+            _tree.IsBlank = !hasTree;
+            Find.Visible = _isTree ? hasTree : answer != null;
+            _places.Text = hasTree ? _tree.Places : "";
+            _places.Visible = _places.Text.Length > 0;
+            _all.Visible = hasTree && _tree.OpensAll != null;
+            _all.Text = _tree.OpensAll == true ? "Open all" : "Close all";
             _note.Text = answer?.EntraNote ?? "";
             var name = _desk.Mode == Mode.User ? "Roles" : _desk.Mode == Mode.Team ? "Roles and members" : "Who has this role";
-            _list.AccessibleName = _tree.AccessibleName = name;
-            if (_isTree) ShowTree(answer);
+            _list.AccessibleName = name;
+            _tree.AccessibleName = "Business units";
+            if (_isTree)
+            {
+                Find.Say(answer == null ? $"Search {_tree.UnitCount:N0} business units" : "Search business units and what is in them", "Search the hierarchy");
+                SayNone(_desk.IsReading ? _desk.WhyNoRows : _desk.UnitsError ?? (_tree.VirtualListSize > 0 ? "" : Find.Text.Length > 0 ? "Nothing matches the search." : "There are no business units that you may read."));
+            }
             else
             {
                 var total = answer?.Groups.Sum(group => group.Rows.Count) ?? 0;
@@ -631,34 +671,30 @@ namespace UserTeamRoleInspector
             PerformLayout();
         }
 
-        private void ShowTree(Answer answer)
-        {
-            SayNone("");
-            if (_desk.IsReading || _desk.UnitsError != null) _tree.SetRows(new[] { HierarchyRow.Note(_desk.IsReading ? _desk.WhyNoRows : _desk.UnitsError) });
-            else if (answer == null) _tree.SetRows(HierarchyRows.Tree(_desk.Units));
-            else
-            {
-                // Scrolled to the record's own business unit. The tree ends the rows, notes can come before it.
-                var rows = answer.Hierarchy(_desk.Units);
-                var home = _desk.Units.ToList().FindIndex(unit => unit.Id == answer.HomeId);
-                _tree.SetRows(rows, home < 0 ? -1 : rows.Count - _desk.Units.Count + home);
-            }
-        }
-
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
             if (_note == null || _list == null || Width < 40) return;
             int edge = this.Px(12), line = this.Px(32), top = PlaceTop();
-            if (!_isTree && _desk.Answer != null)
+            int HeightOf(Label label) => TextRenderer.MeasureText(label.Text, label.Font, new Size(Width - 2 * edge - this.Px(16), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+            // Not Visible: that is false as long as the tool itself is hidden.
+            var hasTree = _isTree && !_desk.IsReading && _desk.UnitsError == null;
+            if (_isTree ? hasTree : _desk.Answer != null)
             {
-                Find.SetBounds(edge, top, Width - 2 * edge, line);
+                var link = hasTree && _tree.OpensAll != null ? _all.Wanted : 0;
+                Find.SetBounds(edge, top, Width - 2 * edge - (link > 0 ? link + this.Px(4) : 0), line);
+                _all.SetBounds(Width - edge - link, top, link, line);
                 top += line + this.Px(6);
             }
-            var foot = _note.Text.Length == 0 ? this.Px(8)
-                : TextRenderer.MeasureText(_note.Text, _note.Font, new Size(Width - 2 * edge - this.Px(16), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + this.Px(14);
+            var foot = _note.Text.Length == 0 ? this.Px(8) : HeightOf(_note) + this.Px(14);
             // A very low window needs the rows more.
             if (Height - top - foot < this.Px(80)) foot = this.Px(8);
+            if (_places.Text.Length > 0)
+            {
+                var high = Math.Min(HeightOf(_places), Math.Max(0, Height - top - foot - this.Px(100)));
+                _places.SetBounds(edge + this.Px(1), top, Width - 2 * edge, high);
+                top += high + this.Px(6);
+            }
             _note.SetBounds(edge + this.Px(1), Height - foot + this.Px(6), Width - 2 * edge, Math.Max(0, foot - this.Px(12)));
             PlaceNone(top);
             var list = new Rectangle(this.Px(6), top, Width - this.Px(8), Math.Max(this.Px(30), Height - foot - top));
@@ -735,14 +771,14 @@ namespace UserTeamRoleInspector
 
         private static string Second(AnswerLine line) => line.Row != null ? line.Row.BusinessUnitName : line.IsNone ? "" : line.Group.About;
 
-        protected override string FullText(int index) => !IsCut(index) ? "" : string.Join("\n", new[] { NameOf(index), Second(_lines[index]) }.Where(text => text.Length > 0));
+        protected override string FullText(int index) => !IsCut(index) ? "" : string.Join("\n", new[] { NameOf(index), _lines[index].Row?.Also ?? "", Second(_lines[index]) }.Where(text => text.Length > 0));
 
         protected override bool IsCut(int index)
         {
             var line = _lines[index];
             int name = Draw.WidthOf(line.Name, Look.Strong), second = Draw.WidthOf(Second(line), Look.Body);
             return line.Row == null ? name + second + this.Px(160) > Columns.Cast<ColumnHeader>().Sum(column => column.Width)
-                : name + this.Px(line.Row.IsDisabled ? 100 : 24) > Columns[NameColumn].Width || second + this.Px(14) > Columns[UnitColumn].Width;
+                : name + this.Px(line.Row.IsDisabled ? 100 : 24) + (line.Row.Also.Length > 0 ? Draw.WidthOf(line.Row.Also, Look.Small) + this.Px(12) : 0) > Columns[NameColumn].Width || second + this.Px(14) > Columns[UnitColumn].Width;
         }
 
         // The first cell is the whole row in words, because that is what a screen reader gets.
@@ -785,13 +821,13 @@ namespace UserTeamRoleInspector
             menu.Show(this, at);
         }
 
-        /// <summary>Name, business unit and where it comes from, for a cell each.</summary>
-        private static void Copy(AnswerLine line)
-        {
-            var text = string.Join("\t", new[] { line.Name, Second(line), line.Row == null ? "" : line.Group.Title }.Where(part => part.Length > 0));
+        /// <summary>Name, business unit and where it comes from.</summary>
+        private static void Copy(AnswerLine line) => Copy(line.Name, Second(line), line.Row == null ? "" : line.Group.Title);
+
+        /// <summary>For a cell each.</summary>
+        internal static void Copy(params string[] parts) =>
             // Another program can have the clipboard for a moment.
-            Clipboard.SetDataObject(text, true, 5, 100);
-        }
+            Clipboard.SetDataObject(string.Join("\t", parts.Where(part => part.Length > 0)), true, 5, 100);
 
         protected override void OnColumnClick(ColumnClickEventArgs e)
         {
@@ -841,6 +877,8 @@ namespace UserTeamRoleInspector
                 var width = Math.Min(Draw.WidthOf(line.Name, Look.Strong) + 1, name.Right - left - this.Px(6) - mark);
                 Draw.Marked(g, line.Name, Look.Strong, Look.Ink, new Rectangle(left, row.Y, width, row.Height), _find);
                 if (mark > 0) Look.Text(g, "disabled", Look.Body, Look.Loss, new Rectangle(left + width + this.Px(12), row.Y, mark, row.Height));
+                var start = left + width + mark + this.Px(12);
+                if (name.Right - this.Px(26) > start) Draw.Marked(g, line.Row.Also, Look.Small, Look.InkMuted, new Rectangle(start, row.Y, name.Right - this.Px(6) - start, row.Height), _find);
                 Draw.Marked(g, line.Row.BusinessUnitName, Look.Body, Look.InkMuted, new Rectangle(unit.X + this.Px(8), row.Y, unit.Width - this.Px(12), row.Height), _find);
                 Draw.Arrow(g, new Point(turn.X + turn.Width / 2, row.Y + row.Height / 2), false, isLit ? Look.Ink : Look.LineStrong);
             }

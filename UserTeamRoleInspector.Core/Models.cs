@@ -64,6 +64,8 @@ namespace UserTeamRoleInspector.Core
         public Guid BusinessUnitId { get; set; }
         public string BusinessUnitName { get; set; }
         public bool IsDisabled { get; set; }
+        /// <summary>Tells two people with the same name apart.</summary>
+        public string SignInName { get; set; }
 
         /// <summary>Row counts matching what <see cref="TeamRoleInspectionService.GetAssignments"/>
         /// would return for this user (same role via two teams counts as two Team-Derived rows).</summary>
@@ -81,6 +83,8 @@ namespace UserTeamRoleInspector.Core
         public string TeamType { get; set; }
         /// <summary>Made for a Copilot Studio agent, going by its description.</summary>
         public bool IsAgentTeam { get; set; }
+        /// <summary>Whether Microsoft Entra ID decides who its members are.</summary>
+        public bool IsGroupTeam { get; set; }
         /// <summary>Access teams can't hold roles.</summary>
         public bool IsAccessTeam { get; set; }
 
