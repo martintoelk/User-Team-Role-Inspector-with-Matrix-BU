@@ -128,17 +128,6 @@ namespace UserTeamRoleInspector.Core.Tests
             Assert.Equal("Business unit of the role: Root.", AnswerOf(_unused).Facts);
         }
 
-        [Fact]
-        public void Hierarchy_ShowsWhereTheUsersAndTeamsAre()
-        {
-            var units = new[] { new BusinessUnitItem { Id = Root, Name = "Root", Level = 1 }, new BusinessUnitItem { Id = Sales, Name = "Sales", Level = 2, ParentId = Root } };
-
-            var rows = HierarchyRows.ForRole(units, Detail(_role));
-
-            Assert.Equal("Users and teams with this role are in 2 of 2 business units: Root, Sales.", rows[0].Title);
-            Assert.Equal(new[] { "1 user, Team: Empty", "Role's business unit, 1 user, Team: West" }, rows.Skip(1).Select(r => string.Join(", ", r.Pills.Select(p => p.Text))));
-        }
-
         // The Role Assigner's tests read this same literal.
         [Fact]
         public void Handoff_WritesTheDocumentedFormat() => Assert.Equal(

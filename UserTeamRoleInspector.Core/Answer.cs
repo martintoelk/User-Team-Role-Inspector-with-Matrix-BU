@@ -51,6 +51,8 @@ namespace UserTeamRoleInspector.Core
         public string Name => Opens.Name ?? "";
         public string BusinessUnitName { get; }
         public bool IsDisabled { get; }
+        /// <summary>The other ways to the same role or user, such as "also direct".</summary>
+        public string Also { get; internal set; } = "";
     }
 
     /// <summary>Says where the rows below it come from.</summary>
@@ -95,7 +97,7 @@ namespace UserTeamRoleInspector.Core
 
         /// <summary>The whole line in words. A screen reader reads one at a time, so a row also says where it comes from.</summary>
         public string Spoken => string.Join(", ", (Row != null
-            ? new[] { Row.Name, Row.IsDisabled ? "disabled" : "", Row.BusinessUnitName.Length > 0 ? "business unit " + Row.BusinessUnitName : "", Group.Title }
+            ? new[] { Row.Name, Row.IsDisabled ? "disabled" : "", Row.Also, Row.BusinessUnitName.Length > 0 ? "business unit " + Row.BusinessUnitName : "", Group.Title }
             : IsNone ? new[] { "None", Group.Title }
             : new[] { Group.Title, Count.ToString("N0"), Group.About, Group.Opens != null ? "Enter shows this team" : "" }).Where(text => text.Length > 0));
     }
@@ -112,7 +114,6 @@ namespace UserTeamRoleInspector.Core
         }
 
         public Target Target { get; }
-        public Guid HomeId { get; private set; }
 
         /// <summary>The answer in one sentence.</summary>
         public string Sentence { get; private set; }
@@ -125,31 +126,33 @@ namespace UserTeamRoleInspector.Core
         public IReadOnlyList<Guid> OwnRoles { get; private set; } = new Guid[0];
         /// <summary>Where the list counted something else than what was read. Empty if it all agrees.</summary>
         public string Differences { get; private set; }
-        /// <summary>The business units as a tree, marked with what belongs to each.</summary>
-        public Func<IList<BusinessUnitItem>, List<HierarchyRow>> Hierarchy { get; private set; }
+        /// <summary>For the tree of business units.</summary>
+        public Marks Marks { get; private set; }
 
         public static Answer Of(UserItem item, UserRoleInspectionResult result)
         {
             var direct = result.Assignments.Where(a => a.Source == AssignmentSource.Direct).ToList();
             var derived = result.Assignments.Where(a => a.Source == AssignmentSource.Team).ToList();
             AnswerRow Row(Assignment a) => RoleRow(a.RoleId, a.RoleName, a.RoleBusinessUnitId, a.RoleBusinessUnitName, result.HomeBusinessUnitId);
+            // A role in several ways is one thing in the tree.
+            var held = result.Assignments.GroupBy(a => a.RoleId).Select(same => new Held(new Target(Mode.Role, same.Key, same.First().RoleName),
+                Marks.Ways(same.Any(a => a.Source == AssignmentSource.Direct), same.Where(a => a.Source == AssignmentSource.Team).Select(a => a.SourceTeamName)),
+                same.First().RoleBusinessUnitId, same.First().RoleBusinessUnitName)).ToList();
             return new Answer(Mode.User, item)
             {
-                HomeId = result.HomeBusinessUnitId,
                 Sentence = $"{result.UserName} has {Text.Plural(direct.Count + derived.Count, "role")}",
                 Facts = $"{(result.IsDisabled ? "This user is disabled. " : "")}{Text.Plural(direct.Count, "direct role")}, {derived.Count:N0} through teams. Business unit: {result.HomeBusinessUnitName}.",
-                Groups = new[] { new AnswerGroup("Direct roles", "", direct.Select(Row)) }
-                    .Concat(derived.GroupBy(a => a.SourceTeamId).Select(team => ThroughTeam(team.Key ?? Guid.Empty, team.First().SourceTeamName, team.First().TeamBusinessUnitName, team.Select(Row)))).ToList(),
+                Groups = WithOtherWays(new[] { new AnswerGroup("Direct roles", "", direct.Select(Row)) }
+                    .Concat(derived.GroupBy(a => a.SourceTeamId).Select(team => ThroughTeam(team.Key ?? Guid.Empty, team.First().SourceTeamName, team.First().TeamBusinessUnitName, team.Select(Row))))),
                 EntraNote = "Roles from Microsoft Entra group teams only show up after the user has signed in to this environment since joining the group. After leaving a group, they stay until the next sign-in.",
                 OwnRoles = direct.Select(a => a.RoleId).Distinct().ToList(),
                 Differences = Compare(("Direct", item.DirectCount, direct.Count), ("Through teams", item.TeamCount, derived.Count)),
-                Hierarchy = units => HierarchyRows.ForUser(units, result)
+                Marks = new Marks(Mode.User, result.HomeBusinessUnitId, result.HomeBusinessUnitName, held, held.Count < result.Assignments.Count)
             };
         }
 
         public static Answer Of(TeamItem item, TeamDetailResult result) => new Answer(Mode.Team, item)
         {
-            HomeId = result.BusinessUnitId,
             Sentence = $"{result.TeamName} has {Text.Plural(result.Roles.Count, "role")} and {Text.Plural(result.Members.Count, "member")}",
             Facts = $"Every member gets these roles. Business unit: {result.BusinessUnitName}.",
             Groups = new[]
@@ -160,23 +163,27 @@ namespace UserTeamRoleInspector.Core
             EntraNote = result.IsGroupTeam ? "Microsoft Entra group team: members" + EntraMembers : "",
             OwnRoles = result.Roles.Select(r => r.RoleId).Distinct().ToList(),
             Differences = Compare(("Roles", item.RoleCount, result.Roles.Count), ("Members", item.MemberCount, result.Members.Count)),
-            Hierarchy = units => HierarchyRows.ForTeam(units, result)
+            Marks = new Marks(Mode.Team, result.BusinessUnitId, result.BusinessUnitName,
+                result.Roles.Select(r => new Held(new Target(Mode.Role, r.RoleId, r.RoleName), "", r.RoleBusinessUnitId, r.RoleBusinessUnitName)))
         };
 
         /// <param name="roles">The whole list, for the other copies of this role.</param>
         public static Answer Of(RoleItem item, RoleDetailResult result, IReadOnlyCollection<RoleItem> roles)
         {
             var holders = result.AllUsers();
+            var direct = new HashSet<Guid>(result.Users.Select(user => user.UserId));
+            var through = result.Teams.SelectMany(team => team.Members.Select(user => (user.UserId, team.Name))).ToLookup(each => each.UserId, each => each.Name);
             return new Answer(Mode.Role, item)
             {
-                HomeId = result.BusinessUnitId,
                 Sentence = $"{Text.Plural(holders.Count, "user")} {(holders.Count == 1 ? "has" : "have")} {result.RoleName}",
                 Facts = $"{Ways(result, holders)}Business unit of the role: {result.BusinessUnitName}. {OtherCopies(roles, item)}".TrimEnd(),
-                Groups = new[] { new AnswerGroup("Users with this role directly", "", result.Users.Select(UserRow)) }
-                    .Concat(result.Teams.Select(team => ThroughTeam(team.Id, team.Name, $"{team.BusinessUnitName}, {team.TeamType}", team.Members.Select(UserRow)))).ToList(),
+                Groups = WithOtherWays(new[] { new AnswerGroup("Users with this role directly", "", result.Users.Select(UserRow)) }
+                    .Concat(result.Teams.Select(team => ThroughTeam(team.Id, team.Name, $"{team.BusinessUnitName}, {team.TeamType}", team.Members.Select(UserRow))))),
                 EntraNote = result.Teams.Any(team => team.IsGroupTeam) ? "Members of Microsoft Entra group teams" + EntraMembers : "",
                 Differences = Compare(("Direct users", item.UserCount, result.Users.Count), ("Teams", item.TeamCount, result.Teams.Count)),
-                Hierarchy = units => HierarchyRows.ForRole(units, result)
+                Marks = new Marks(Mode.Role, result.BusinessUnitId, result.BusinessUnitName,
+                    result.Teams.Select(team => new Held(new Target(Mode.Team, team.Id, team.Name), $"Team with {Text.Plural(team.Members.Count, "member")}", team.BusinessUnitId, team.BusinessUnitName))
+                        .Concat(holders.Select(user => new Held(new Target(Mode.User, user.UserId, user.Name), Marks.Ways(direct.Contains(user.UserId), through[user.UserId]), user.BusinessUnitId, user.BusinessUnitName, user.IsDisabled))))
             };
         }
 
@@ -190,6 +197,23 @@ namespace UserTeamRoleInspector.Core
 
         private static AnswerGroup ThroughTeam(Guid id, string name, string about, IEnumerable<AnswerRow> rows) =>
             new AnswerGroup("Through team " + name, about ?? "", rows, new Target(Mode.Team, id, name));
+
+        /// <summary>
+        /// Goes by the id: roles and people can share a name. Doesn't say that one way is enough, because a role through a
+        /// team can give less.
+        /// </summary>
+        private static IReadOnlyList<AnswerGroup> WithOtherWays(IEnumerable<AnswerGroup> all)
+        {
+            var groups = all.ToList();
+            var ways = groups.SelectMany(group => group.Rows.Select(row => (row.Opens.Id, Group: group))).ToLookup(each => each.Id, each => each.Group);
+            foreach (var group in groups)
+            foreach (var row in group.Rows)
+            {
+                var others = ways[row.Opens.Id].Where(other => other != group).Select(other => other.Opens == null ? "direct" : "through team " + other.Opens.Name).ToList();
+                row.Also = others.Count == 0 ? "" : "also " + (others.Count > 2 ? $"{others[0]} and {others.Count - 1:N0} other ways" : string.Join(" and ", others));
+            }
+            return groups;
+        }
 
         /// <summary>How the users get the role, because the groups can show one user several times.</summary>
         private static string Ways(RoleDetailResult result, List<TeamMemberItem> holders)
@@ -225,8 +249,8 @@ namespace UserTeamRoleInspector.Core
             var lines = new List<AnswerLine>();
             foreach (var group in Groups)
             {
-                var found = group.Rows.Where(row => words.All(word => new[] { row.Name, row.BusinessUnitName, group.Title, group.About }.Any(text => MirrorModel.Has(text, word))));
-                var rows = (isDown ? found.OrderByDescending(First, order) : found.OrderBy(First, order)).ThenBy(row => row.Name, order).ThenBy(row => row.BusinessUnitName, order).ToList();
+                var found = group.Rows.Where(row => words.All(word => new[] { row.Name, row.BusinessUnitName, row.Also, row.IsDisabled ? "disabled" : "", group.Title, group.About }.Any(text => MirrorModel.Has(text, word))));
+                var rows = Desk.Sorted(found, First, isDown).ThenBy(row => row.Name, order).ThenBy(row => row.BusinessUnitName, order).ToList();
                 if (rows.Count == 0 && words.Length > 0) continue;
                 lines.Add(new AnswerLine(group, count: rows.Count));
                 if (rows.Count == 0) lines.Add(new AnswerLine(group, isNone: true));

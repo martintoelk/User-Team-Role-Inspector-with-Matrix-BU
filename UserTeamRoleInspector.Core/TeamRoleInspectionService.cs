@@ -33,7 +33,7 @@ namespace UserTeamRoleInspector.Core
         {
             var query = new QueryExpression(SystemUser.EntityLogicalName)
             {
-                ColumnSet = new ColumnSet(SystemUser.Fields.FullName, SystemUser.Fields.BusinessUnitId, SystemUser.Fields.IsDisabled),
+                ColumnSet = new ColumnSet(SystemUser.Fields.FullName, SystemUser.Fields.DomainName, SystemUser.Fields.BusinessUnitId, SystemUser.Fields.IsDisabled),
                 PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
             };
             query.AddOrder(SystemUser.Fields.FullName, OrderType.Ascending);
@@ -50,6 +50,7 @@ namespace UserTeamRoleInspector.Core
                     {
                         Id = u.Id,
                         Name = u.FullName,
+                        SignInName = u.DomainName,
                         BusinessUnitId = u.BusinessUnitId?.Id ?? Guid.Empty,
                         BusinessUnitName = u.BusinessUnitId?.Name ?? string.Empty,
                         IsDisabled = u.IsDisabled ?? false
@@ -125,6 +126,7 @@ namespace UserTeamRoleInspector.Core
                         BusinessUnitName = t.BusinessUnitId?.Name ?? string.Empty,
                         TeamType = GetTeamTypeLabel(t.TeamType),
                         IsAgentTeam = t.Description?.IndexOf("power virtual agents", StringComparison.OrdinalIgnoreCase) >= 0,
+                        IsGroupTeam = IsGroupTeam(t.TeamType),
                         IsAccessTeam = t.TeamType == team_type.Zugreifen
                     });
                 }
