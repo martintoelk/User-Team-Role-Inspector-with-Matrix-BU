@@ -46,20 +46,28 @@ namespace UserTeamRoleInspector.Core.Tests
         }
 
         [Fact]
-        public void Rows_SearchAndOrder_AndWhatTheySayBesideTheName()
+        public void Rows_SearchAndSort_AndWhatTheySay()
         {
             var desk = With(Mode.User);
             desk.HidesDisabled = false;
-            string Shown(string order)
+            string Shown() => string.Join(" | ", desk.Rows().Select(desk.Spoken));
+            string Sorted(string header)
             {
-                desk.Order = Desk.OrdersOf(Mode.User).Single(each => each.Name == order);
-                return string.Join(" | ", desk.Rows().Select(row => $"{row.Name}: {desk.NoteOf(row)}"));
+                desk.Sort(desk.Columns.Select(column => column.Header).ToList().IndexOf(header));
+                return string.Concat(desk.Rows().Select(row => row.Name[0]));
             }
 
-            Assert.Equal("Ada: West, 2 roles | Bob: East, disabled, 5 roles", Shown("By name"));
-            Assert.Equal("Bob: East, disabled, 5 roles | Ada: West, 2 roles", Shown("By business unit"));
-            Assert.Equal("Bob: East, disabled, 5 roles | Ada: West, 2 roles", Shown("Most roles"));
-            Assert.Equal("Ada: West, 1 direct role | Bob: East, disabled, 0 direct roles", Shown("Most direct roles"));
+            const string ada = "Ada, West, 2 roles, 1 direct role", bob = "Bob, disabled, East, 5 roles, 0 direct roles";
+            Assert.Equal(ada + " | " + bob, Shown());
+            Assert.Equal("BA", Sorted("Name"));
+            Assert.Equal("AB", Sorted("Name"));
+            Assert.Equal("BA", Sorted("Business unit"));
+            Assert.Equal("AB", Sorted("Business unit"));
+            Assert.Equal("AB", Sorted("Roles"));
+            Assert.Equal("BA", Sorted("Roles"));
+            Assert.Equal("BA", Sorted("Direct"));
+            Assert.Equal("AB", Sorted("Direct"));
+            Assert.Equal("5", desk.CellOf(desk.Rows()[1], 2));
             desk.Find = "a west";
             Assert.Equal(new[] { Ada }, desk.Rows());
         }

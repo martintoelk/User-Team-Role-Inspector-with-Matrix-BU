@@ -18,23 +18,28 @@ namespace UserTeamRoleInspector.Core
         Missing
     }
 
-    /// <summary>An order for the list, and the number that a row then shows.</summary>
-    public sealed class ListOrder
+    /// <summary>A column of the list to pick from. A click on its head sorts by it.</summary>
+    public sealed class ListColumn
     {
-        public ListOrder(string name, string noun = "", Func<IRecord, int> count = null, bool isByCount = false, bool isByUnit = false)
+        internal ListColumn(string header, Func<IRecord, string> text)
         {
-            Name = name;
-            Noun = noun;
-            Count = count;
-            IsByCount = isByCount;
-            IsByUnit = isByUnit;
+            Header = header;
+            Text = text;
         }
 
-        public string Name { get; }
+        internal ListColumn(string header, string noun, Func<IRecord, int> count) : this(header, record => count(record).ToString("N0"))
+        {
+            Noun = noun;
+            Count = count;
+        }
+
+        public string Header { get; }
+        public bool IsNumber => Count != null;
         internal string Noun { get; }
+        internal Func<IRecord, string> Text { get; }
         internal Func<IRecord, int> Count { get; }
-        internal bool IsByCount { get; }
-        internal bool IsByUnit { get; }
+
+        internal string Spoken(IRecord record) => IsNumber ? AddonMirror.Text.Plural(Count(record), Noun) : Text(record);
     }
 
     /// <summary>
@@ -73,7 +78,12 @@ namespace UserTeamRoleInspector.Core
         public string UnitsError { get; private set; }
 
         public string Find { get; set; } = "";
-        public ListOrder Order { get; set; } = OrdersOf(Mode.User)[0];
+
+        /// <summary>The column that the list is sorted by.</summary>
+        public int SortedBy { get; private set; }
+
+        public bool IsSortedDown { get; private set; }
+
         /// <summary>The solution that the roles are filtered by. Null: none.</summary>
         public SolutionItem Solution { get; set; }
         public bool HidesDisabled { get; set; } = true;
@@ -108,7 +118,8 @@ namespace UserTeamRoleInspector.Core
         {
             Mode = mode;
             Find = "";
-            Order = OrdersOf(mode)[0];
+            SortedBy = 0;
+            IsSortedDown = false;
             Solution = null;
             Drop();
         }
@@ -243,36 +254,35 @@ namespace UserTeamRoleInspector.Core
 
         /* ---- the list ---- */
 
-        private static readonly Func<IRecord, int> UserRoles = one => ((UserItem)one).DirectCount + ((UserItem)one).TeamCount;
-        private static readonly Func<IRecord, int> TeamRoles = one => ((TeamItem)one).RoleCount;
+        private static readonly ListColumn NameColumn = new ListColumn("Name", record => record.Name ?? ""), UnitColumn = new ListColumn("Business unit", record => record.BusinessUnitName ?? "");
 
-        private static readonly Dictionary<Mode, ListOrder[]> Orders = new Dictionary<Mode, ListOrder[]>
+        private static readonly Dictionary<Mode, ListColumn[]> AllColumns = new Dictionary<Mode, ListColumn[]>
         {
             [Mode.User] = new[]
             {
-                new ListOrder("By name", "role", UserRoles),
-                new ListOrder("By business unit", "role", UserRoles, isByUnit: true),
-                new ListOrder("Most roles", "role", UserRoles, isByCount: true),
-                new ListOrder("Most direct roles", "direct role", one => ((UserItem)one).DirectCount, isByCount: true)
+                NameColumn, UnitColumn, new ListColumn("Roles", "role", one => ((UserItem)one).DirectCount + ((UserItem)one).TeamCount),
+                new ListColumn("Direct", "direct role", one => ((UserItem)one).DirectCount)
             },
             [Mode.Team] = new[]
             {
-                new ListOrder("By name", "role", TeamRoles),
-                new ListOrder("By business unit", "role", TeamRoles, isByUnit: true),
-                new ListOrder("Most roles", "role", TeamRoles, isByCount: true),
-                new ListOrder("Most members", "member", one => ((TeamItem)one).MemberCount, isByCount: true)
+                NameColumn, UnitColumn, new ListColumn("Roles", "role", one => ((TeamItem)one).RoleCount),
+                new ListColumn("Members", "member", one => ((TeamItem)one).MemberCount)
             },
             [Mode.Role] = new[]
             {
-                new ListOrder("By name"),
-                new ListOrder("By business unit", isByUnit: true),
-                new ListOrder("Most direct users", "direct user", one => ((RoleItem)one).UserCount, isByCount: true),
-                new ListOrder("Most teams", "team", one => ((RoleItem)one).TeamCount, isByCount: true)
+                NameColumn, UnitColumn, new ListColumn("Users", "direct user", one => ((RoleItem)one).UserCount),
+                new ListColumn("Teams", "team", one => ((RoleItem)one).TeamCount)
             }
         };
 
-        /// <summary>The first one is where every list starts.</summary>
-        public static IReadOnlyList<ListOrder> OrdersOf(Mode mode) => Orders[mode];
+        public IReadOnlyList<ListColumn> Columns => AllColumns[Mode];
+
+        /// <summary>Another click on the same head turns the order around.</summary>
+        public void Sort(int column)
+        {
+            IsSortedDown = SortedBy == column && !IsSortedDown;
+            SortedBy = column;
+        }
 
         private bool IsHidden(IRecord record)
         {
@@ -305,16 +315,20 @@ namespace UserTeamRoleInspector.Core
         {
             var words = MirrorModel.WordsIn(Find);
             var rows = Visible().Where(record => words.All(word => MirrorModel.Has(record.Name, word) || MirrorModel.Has(record.BusinessUnitName, word)));
-            // The lists come by name, and sorting keeps that order for equal rows.
-            if (Order.IsByUnit) rows = rows.OrderBy(record => record.BusinessUnitName, StringComparer.CurrentCultureIgnoreCase);
-            else if (Order.IsByCount) rows = rows.OrderByDescending(Order.Count);
+            // The lists come by name and then business unit, and sorting keeps that order for equal rows.
+            var by = Columns[SortedBy];
+            var isDown = IsSortedDown;
+            if (by.IsNumber) rows = isDown ? rows.OrderByDescending(by.Count) : rows.OrderBy(by.Count);
+            else if (SortedBy > 0 || isDown) rows = isDown ? rows.OrderByDescending(by.Text, StringComparer.CurrentCultureIgnoreCase) : rows.OrderBy(by.Text, StringComparer.CurrentCultureIgnoreCase);
             return rows.ToList();
         }
 
-        /// <summary>What a row says beside its name.</summary>
-        public string NoteOf(IRecord record) => string.Join(", ", new[]
-        {
-            record.BusinessUnitName, record is UserItem user && user.IsDisabled ? "disabled" : "", Order.Count == null ? "" : Text.Plural(Order.Count(record), Order.Noun)
-        }.Where(text => !string.IsNullOrEmpty(text)));
+        public string CellOf(IRecord record, int column) => Columns[column].Text(record);
+
+        /// <summary>Stands behind the name.</summary>
+        public static string RemarkOf(IRecord record) => record is UserItem user && user.IsDisabled ? "disabled" : "";
+
+        /// <summary>The whole row in words, because that is what a screen reader gets.</summary>
+        public string Spoken(IRecord record) => string.Join(", ", new[] { record.Name, RemarkOf(record) }.Concat(Columns.Skip(1).Select(column => column.Spoken(record))).Where(text => !string.IsNullOrEmpty(text)));
     }
 }
