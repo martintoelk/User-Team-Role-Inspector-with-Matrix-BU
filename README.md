@@ -24,8 +24,8 @@ plugin.
 
 - **Load / Refresh** (F5) loads the list that is open. The first click on **Users**, **Teams** or **Roles** loads that
   one. A refresh drops the other lists too, because they are just as old.
-- The search finds all words, in names and business units. The button beside it sorts by name, business unit or most
-  roles, members or users.
+- The search finds all words, in names and business units. Click a column head to sort by name, business unit or
+  the numbers, and again to turn the order around.
 - **Hide disabled users**, **Ignore agent teams** (their description contains `power virtual agents`), **Ignore access
   teams** and **Hide roles that nobody has** are checked at first. They read nothing again.
 - **All solutions**, in the list of roles, shows only the roles of one solution. This needs read access to solutions.

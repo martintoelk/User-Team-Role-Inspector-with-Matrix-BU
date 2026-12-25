@@ -79,7 +79,7 @@ namespace UserTeamRoleInspector
         /// <summary>Before anything is loaded, or after a switch: takes the place of everything.</summary>
         public void ShowBlank(string title, string text)
         {
-            _blankText.Say(new[] { new Run(title) }, null, "", text);
+            _blankText.Say(new[] { new Run(title) }, null, new[] { new Run(text) });
             SetBlank(true);
         }
 
@@ -104,7 +104,7 @@ namespace UserTeamRoleInspector
 
         private void ShowAnswer()
         {
-            _headline.Say(new[] { new Run(_desk.Sentence) }, null, "", _desk.Facts);
+            _headline.Say(new[] { new Run(_desk.Sentence) }, null, new[] { new Run(_desk.Facts) });
             _answer.Reload();
             PerformLayout();
         }
@@ -167,7 +167,8 @@ namespace UserTeamRoleInspector
             top = PlaceMessages(edge, (isStacked ? buttonTop + row : top + height) + this.Px(12));
 
             int space = this.Px(12), room = Width - 2 * edge - space, high2 = Math.Max(this.Px(60), Height - this.Px(16) - top);
-            var left = room * 10 / (Width < this.Px(1080) ? 28 : 32);
+            // The list has four columns, the answer two.
+            var left = room * (Width < this.Px(1080) ? 46 : 41) / 100;
             _records.SetBounds(edge, top, left, high2);
             _answer.SetBounds(edge + left + space, top, room - left, high2);
         }
@@ -300,7 +301,6 @@ namespace UserTeamRoleInspector
         private const string AllSolutions = "All solutions";
         /// <summary>With more solutions than this, the menu becomes a search.</summary>
         private const int MenuLimit = 12;
-        private readonly FilterButton _order = new FilterButton { IsShown = true };
         private readonly FilterButton _solution = new FilterButton();
         private readonly RecordList _list;
 
@@ -310,19 +310,9 @@ namespace UserTeamRoleInspector
             _modes = new Segments(new[] { "Users", "Teams", "Roles" }, index => Opened?.Invoke(Modes[index])) { AccessibleName = "What to look at" };
             _list = new RecordList(desk);
             _list.Picked += record => Picked?.Invoke(record);
-            _order.Click += (s, e) =>
-            {
-                var menu = new Menu();
-                foreach (var order in Desk.OrdersOf(_desk.Mode))
-                    menu.Add(order.Name, () =>
-                    {
-                        _desk.Order = order;
-                        ShowRows();
-                    }, isChecked: order == _desk.Order);
-                menu.Show(_order, new Point(0, _order.Height + this.Px(2)));
-            };
+            _list.Sorted += (s, e) => ShowRows();
             _solution.Click += (s, e) => AskSolution();
-            Build(_modes, _order, _solution, _list);
+            Build(_modes, _solution, _list);
         }
 
         public event Action<Mode> Opened;
@@ -368,8 +358,6 @@ namespace UserTeamRoleInspector
             int all = _desk.List.Count, visible = _desk.Visible().Count;
             var hasList = _desk.HasList(_desk.Mode);
             Find.Say(!hasList ? $"Search {noun}s" : visible == all ? $"Search {all:N0} {noun}s" : $"Search {visible:N0} of {all:N0} {noun}s", $"Search {noun}s");
-            _order.Say(_desk.Order.Name, _desk.Order == Desk.OrdersOf(_desk.Mode)[0] ? null : _desk.Order.Name);
-            _order.AccessibleName = "Order: " + _desk.Order.Name;
             _solution.IsShown = _solution.Visible = hasList && _desk.Solutions?.Count != 0;
             _solution.Say(AllSolutions, _desk.Solution?.Name);
             _list.AccessibleName = noun == "user" ? "Users" : noun == "team" ? "Teams" : "Roles";
@@ -383,23 +371,12 @@ namespace UserTeamRoleInspector
             base.OnLayout(e);
             if (_list == null || Width < 40) return;
             int edge = this.Px(12), gap = this.Px(8), line = this.Px(32), top = PlaceTop();
-            var filters = _solution.IsShown ? new[] { _solution, _order } : new[] { _order };
-            var wanted = filters.Sum(filter => filter.Wanted + gap);
-            // Beside the search if there is room, otherwise in a line of their own.
+            var wanted = _solution.IsShown ? _solution.Wanted + gap : 0;
+            // Beside the search if there is room, otherwise in a line of its own.
             var isWrapped = Width - 2 * edge - wanted < this.Px(170);
             Find.SetBounds(edge, top, Width - 2 * edge - (isWrapped ? 0 : wanted), line);
             if (isWrapped) top += line + this.Px(6);
-            var left = isWrapped ? edge : Find.Right + gap;
-            foreach (var filter in filters)
-            {
-                if (left > edge && left + filter.Wanted > Width - edge)
-                {
-                    left = edge;
-                    top += line + this.Px(6);
-                }
-                filter.SetBounds(left, top, Math.Min(filter.Wanted, Width - 2 * edge), line);
-                left = filter.Right + gap;
-            }
+            if (_solution.IsShown) _solution.SetBounds(isWrapped ? edge : Find.Right + gap, top, Math.Min(_solution.Wanted, Width - 2 * edge), line);
             top += line + this.Px(6);
             PlaceNone(top);
             _list.SetBounds(this.Px(6), top, Width - this.Px(8), Math.Max(this.Px(30), Height - top - this.Px(4)));
@@ -417,10 +394,14 @@ namespace UserTeamRoleInspector
         public RecordList(Desk desk)
         {
             _desk = desk;
-            HeaderStyle = ColumnHeaderStyle.None;
             MultiSelect = false;
-            Columns.Add("");
+            for (var i = 0; i < ColumnCount; i++) Columns.Add("", 40, i > 1 ? HorizontalAlignment.Right : HorizontalAlignment.Left);
         }
+
+        private const int ColumnCount = 4;
+
+        /// <summary>By another column. <see cref="Fill"/> then shows it.</summary>
+        public event EventHandler Sorted;
 
         /// <summary>Another row, or the chosen one again: then it is read again.</summary>
         public event Action<IRecord> Picked;
@@ -429,8 +410,15 @@ namespace UserTeamRoleInspector
 
         public void Fill()
         {
+            for (var i = 0; i < ColumnCount; i++)
+            {
+                var header = _desk.Columns[i].Header;
+                Columns[i].Text = _desk.SortedBy == i ? $"{header} (sorted {(_desk.IsSortedDown ? "down" : "up")})" : header;
+            }
             _isSyncing = true;
             Swap(() => _rows = _desk.Rows(), keepsPlace: false);
+            // Without rows the heads would name nothing.
+            HeaderStyle = _rows.Count == 0 ? ColumnHeaderStyle.None : ColumnHeaderStyle.Clickable;
             _isSyncing = false;
             Fit();
             ShowChosen();
@@ -498,27 +486,86 @@ namespace UserTeamRoleInspector
 
         protected override string NameOf(int index) => _rows[index].Name ?? "";
 
-        protected override string FullText(int index) => NameOf(index) + "\n" + _desk.NoteOf(_rows[index]);
+        protected override string FullText(int index) => string.Join("\n", Enumerable.Range(0, 2).Select(i => _desk.CellOf(_rows[index], i)).Where(text => text.Length > 0));
 
-        protected override ListViewItem MakeItem(int index) => new ListViewItem($"{NameOf(index)}, {_desk.NoteOf(_rows[index])}");
+        protected override ListViewItem MakeItem(int index) => new ListViewItem(new[] { _desk.Spoken(_rows[index]) }.Concat(Enumerable.Range(1, ColumnCount - 1).Select(i => _desk.CellOf(_rows[index], i))).ToArray());
 
-        protected override bool IsCut(int index) => Draw.WidthOf(NameOf(index), Look.Strong) + Draw.WidthOf(_desk.NoteOf(_rows[index]), Look.Small) + this.Px(60) > Columns[0].Width;
+        protected override bool IsCut(int index)
+        {
+            var remark = Desk.RemarkOf(_rows[index]);
+            return Draw.WidthOf(NameOf(index), Look.Strong) + (remark.Length > 0 ? Draw.WidthOf(remark, Look.Small) + this.Px(8) : 0) + this.Px(22) > Columns[0].Width
+                || Draw.WidthOf(_desk.CellOf(_rows[index], 1), Look.Small) + this.Px(14) > Columns[1].Width;
+        }
+
+        protected override void OnColumnClick(ColumnClickEventArgs e)
+        {
+            base.OnColumnClick(e);
+            _desk.Sort(e.Column);
+            Sorted?.Invoke(this, EventArgs.Empty);
+        }
+
+        /* ---- drawing ---- */
+
+        protected override void OnDrawColumnHeader(DrawListViewColumnHeaderEventArgs e)
+        {
+            base.OnDrawColumnHeader(e);
+            Look.Rule(e.Graphics, e.Bounds);
+            var column = _desk.Columns[e.ColumnIndex];
+            bool isSorted = _desk.SortedBy == e.ColumnIndex, isFirst = e.ColumnIndex == 0;
+            var room = isSorted ? this.Px(14) : 0;
+            var bounds = new Rectangle(e.Bounds.X + this.Px(isFirst ? 14 : 4), e.Bounds.Y, e.Bounds.Width - this.Px(isFirst ? 18 : 8) - room, e.Bounds.Height);
+            var font = isSorted || isFirst ? Look.Strong : Look.Body;
+            Look.Text(e.Graphics, column.Header, font, isSorted || isFirst ? Look.Ink : Look.InkMuted, bounds, column.IsNumber ? TextFormatFlags.Right : TextFormatFlags.Left);
+            if (!isSorted) return;
+            var caret = column.IsNumber ? bounds.Right : Math.Min(bounds.Right, bounds.X + Draw.WidthOf(column.Header, font));
+            Draw.Caret(e.Graphics, new Point(caret + this.Px(8), bounds.Y + bounds.Height / 2), _desk.IsSortedDown, Look.Ink, !_desk.IsSortedDown);
+        }
 
         protected override void OnDrawSubItem(DrawListViewSubItemEventArgs e)
         {
             if (e.ItemIndex >= _rows.Count) return;
+            var g = e.Graphics;
             var record = _rows[e.ItemIndex];
-            Draw.Choice(e.Graphics, RowBounds(e.Bounds), Ground, NameOf(e.ItemIndex), _desk.NoteOf(record), "", false, _desk.Find, IsChosen(record), HasRing(e.Item), IsHot(e.ItemIndex), false);
+            var isChosen = IsChosen(record);
+            var cell = CellBounds(e.ColumnIndex, e.Bounds);
+            Draw.Within(g, cell, () => Draw.ChoiceRow(g, RowBounds(e.Bounds), Ground, isChosen, HasRing(e.Item), IsHot(e.ItemIndex)));
+            var text = _desk.CellOf(record, e.ColumnIndex);
+            var muted = isChosen ? Look.OnLead : Look.InkMuted;
+            if (e.ColumnIndex > 0)
+            {
+                var room = new Rectangle(cell.X + this.Px(4), cell.Y, cell.Width - this.Px(8), cell.Height);
+                if (_desk.Columns[e.ColumnIndex].IsNumber) Look.Text(g, text, Look.Small, muted, room, TextFormatFlags.Right);
+                // The business unit tells roles of the same name apart, so it is as dark as the name.
+                else Draw.Marked(g, text, Look.Small, isChosen ? Look.OnLead : record is RoleItem ? Look.Ink : Look.InkMuted, room, _desk.Find, isOnLead: isChosen);
+                return;
+            }
+            var inner = new Rectangle(cell.X + this.Px(14), cell.Y, cell.Width - this.Px(18), cell.Height);
+            var isSame = record is RoleItem && e.ItemIndex > 0 && NameOf(e.ItemIndex - 1) == text;
+            var remark = Desk.RemarkOf(record);
+            var font = isChosen ? Look.Strong : Look.Body;
+            var beside = remark.Length > 0 ? Math.Min(Draw.WidthOf(remark, Look.Small) + 1, inner.Width / 2) : 0;
+            var width = Math.Min(Draw.WidthOf(text, font) + 1, inner.Width - (beside > 0 ? beside + this.Px(8) : 0));
+            Draw.Marked(g, text, font, isChosen ? Look.OnLead : isSame ? Look.InkMuted : Look.Ink, new Rectangle(inner.X, inner.Y, width, inner.Height), _desk.Find, isOnLead: isChosen);
+            if (beside > 0) Look.Text(g, remark, Look.Small, isChosen ? Look.OnLead : Look.Loss, new Rectangle(inner.X + width + this.Px(8), inner.Y, beside, inner.Height));
         }
 
         protected override void OnSizeChanged(EventArgs e)
         {
             base.OnSizeChanged(e);
-            Fit();
+            if (Columns.Count == ColumnCount) Fit();
         }
 
         // The scroll bar comes and goes with the rows, so its place is always kept free.
-        private void Fit() => Columns[0].Width = Math.Max(1, Width - SystemInformation.VerticalScrollBarWidth - 4);
+        private void Fit()
+        {
+            var room = Math.Max(ColumnCount, Width - SystemInformation.VerticalScrollBarWidth - 4);
+            // Room for the head and the sign of the order.
+            var numbers = Enumerable.Range(2, 2).Select(i => Math.Min(room / 5, Draw.WidthOf(_desk.Columns[i].Header, Look.Strong) + this.Px(_desk.SortedBy == i ? 24 : 10))).ToArray();
+            var rest = room - numbers.Sum();
+            var widths = new[] { rest - rest * 42 / 100, rest * 42 / 100, numbers[0], numbers[1] };
+            for (var i = 0; i < widths.Length; i++)
+                if (Columns[i].Width != widths[i]) Columns[i].Width = widths[i];
+        }
     }
 
     /// <summary>The answer, as a list or as the tree of business units.</summary>
