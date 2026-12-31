@@ -65,3 +65,8 @@ others** can open the Assigner with a user's or team's roles.
   version, a record kind this build doesn't show - is ignored rather than surfaced as an error.
 - The full research behind this, including the host's own broker source, is in the sender's repo
   at `docs/research/xrmtoolbox-inter-plugin-communication.md`.
+
+## Code comments
+
+- Never write code comments.
+- JSDoc and C# `///` may only describe functions and their parameters. Never use them to explain or excuse a decision.

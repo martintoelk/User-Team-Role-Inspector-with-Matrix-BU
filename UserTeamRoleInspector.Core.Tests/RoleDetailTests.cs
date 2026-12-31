@@ -128,7 +128,6 @@ namespace UserTeamRoleInspector.Core.Tests
             Assert.Equal("Business unit of the role: Root.", AnswerOf(_unused).Facts);
         }
 
-        // The Role Assigner's tests read this same literal.
         [Fact]
         public void Handoff_WritesTheDocumentedFormat() => Assert.Equal(
             "xtbrolehandoff:v=1&entity=systemuser&id=11111111-1111-1111-1111-111111111111&name=Ada%20Lovelace" +

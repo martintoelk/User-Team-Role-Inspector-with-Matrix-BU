@@ -15,21 +15,14 @@ using Menu = AddonLook.Menu;
 
 namespace UserTeamRoleInspector
 {
-    // IMessageBusHost is XrmToolBox's host-mediated channel between tools; implementing it is what
-    // lets "Modernized BU Security Role Assigner" hand us the team/user it has selected. See
-    // OnIncomingMessage for the receiving path.
     public partial class UserTeamRoleInspectorControl : PluginControlBase, IMessageBusHost
     {
-        /// <summary>What is on the screen. Only touched on the UI thread, like <see cref="_session"/>.</summary>
         private readonly Desk _desk = new Desk();
 
-        /// <summary>Which connection the lists belong to and what is running.</summary>
         private readonly ToolSession _session = new ToolSession();
 
-        // A load was asked for while another one was running.
         private bool _loadNext;
 
-        /// <summary>What the line below the sentence says.</summary>
         private readonly Notice _notice;
 
         public UserTeamRoleInspectorControl()
@@ -39,7 +32,6 @@ namespace UserTeamRoleInspector
             EnvironmentInfo.Show(tslEnvironment, ConnectionDetail);
             ShowDesk();
             ConnectionUpdated += OnConnectionSwitched;
-            // The connection outlives this tool and would keep it in memory.
             Disposed += (s, e) =>
             {
                 _stopRead();
@@ -48,8 +40,8 @@ namespace UserTeamRoleInspector
         }
 
         /// <summary>
-        /// Everything on screen came from the old connection, so it goes. XrmToolBox raises this
-        /// before it calls back the method that asked for a connection.
+        /// The connection was switched. XrmToolBox raises this before it calls back the method that asked for a
+        /// connection.
         /// </summary>
         private void OnConnectionSwitched(object sender, ConnectionUpdatedEventArgs e)
         {
@@ -94,7 +86,6 @@ namespace UserTeamRoleInspector
             ShowDesk();
         }
 
-        /// <summary>Also says as whom, because that decides what can be read.</summary>
         private string EnvironmentName =>
             (string.IsNullOrEmpty(ConnectionDetail?.ConnectionName) ? "(no name)" : ConnectionDetail.ConnectionName)
             + (string.IsNullOrEmpty(ConnectionDetail?.ImpersonatedUserName) ? "" : $" as {ConnectionDetail.ImpersonatedUserName}");
@@ -102,7 +93,6 @@ namespace UserTeamRoleInspector
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (view.HandleKey(keyData)) return true;
-            // F5 as in a browser. The host has no use for it.
             if (keyData != Keys.F5) return base.ProcessCmdKey(ref msg, keyData);
             if (toolStrip.Enabled) tsbLoad.PerformClick();
             return true;
@@ -127,11 +117,8 @@ namespace UserTeamRoleInspector
             else view.ShowBlank("Nothing loaded yet", "Click Load / Refresh to see which security roles somebody has, and where they come from. This tool only reads.");
         }
 
-        // ------------------------------------------------------------------ UI events
-
         private void tsbLoad_Click(object sender, EventArgs e) => ExecuteMethod(LoadList);
 
-        /// <summary>Open or closed. A new one every time.</summary>
         private Menu _exportMenu;
 
         private void btnExport_Click(object sender, EventArgs e)
@@ -154,7 +141,7 @@ namespace UserTeamRoleInspector
             view.ShowRecords();
         }
 
-        /// <summary>The user opens a list, which is read the first time.</summary>
+        /// <summary>The user opens a list.</summary>
         private void OpenList(Mode mode)
         {
             _session.CancelDetail();
@@ -175,14 +162,13 @@ namespace UserTeamRoleInspector
         }
 
         /// <summary>
-        /// The next step to the record that was asked for, if there is one. Called when it is asked for and after every
-        /// job, because its list may have to be loaded first. Passed to ExecuteMethod, so it must not get an overload.
+        /// The next step to the record that was asked for, if there is one. Called when it is asked for and after
+        /// every job.
         /// </summary>
         private void GoToWanted()
         {
-            if (_session.Job == SessionJob.Load || _session.Job == SessionJob.Read) return;   // comes back here when it ends
+            if (_session.Job == SessionJob.Load || _session.Job == SessionJob.Read) return;
             var step = _desk.Next(out var record);
-            // The host asks for a connection first, and then calls this again by its name.
             if (step == NextStep.Load && Service == null) ExecuteMethod(GoToWanted);
             else if (step == NextStep.Load) LoadList();
             else if (step == NextStep.Read) ReadRecord(record);
@@ -194,15 +180,10 @@ namespace UserTeamRoleInspector
             }
         }
 
-        // ------------------------------------------------------------------ Other tools
-
-        /// <summary>Asks the host to open another tool with a message. The host listens to every tool it shows.</summary>
         public event EventHandler<MessageBusEventArgs> OnOutgoingMessage;
 
-        /// <summary>The Role Assigner's name in its export metadata, which is how the host finds it.</summary>
         private const string AssignerPluginName = "Modernized BU Security Role Assigner";
 
-        /// <summary>Its name up to version 1.0.19, which ignores what this tool sends.</summary>
         private const string OldAssignerPluginName = "BU Matrix Security Role Assigner";
 
         /// <summary>
@@ -229,26 +210,19 @@ namespace UserTeamRoleInspector
             }
             var from = _desk.Answer.Target;
             var roles = new RoleHandoff { Entity = from.Mode == Mode.Team ? "team" : "systemuser", Id = from.Id, Name = from.Name, RoleIds = _desk.Answer.OwnRoles };
-            // If it isn't installed, the host says so.
             OnOutgoingMessage(this, new MessageBusEventArgs(AssignerPluginName) { TargetArgument = roles.ToPayload() });
         }
 
         /// <summary>
-        /// Called by XrmToolBox when another tool targets this one. Today that is "Modernized
-        /// BU Security Role Assigner" saying "show me the roles on this team/user"; anything else is
-        /// ignored, since a tool that cannot act on a message should say nothing rather than fail
-        /// in front of the user.
+        /// Called by XrmToolBox when another tool targets this one. Today that is "Modernized BU Security Role
+        /// Assigner" saying "show me the roles on this team/user"; anything else is ignored.
         /// </summary>
         public void OnIncomingMessage(MessageBusEventArgs message)
         {
-            // TargetArgument is dynamic: cast to object first, or the call becomes a dynamic one
-            // and the `out` argument won't compile.
             if (!RoleHandoff.TryParse((object)message?.TargetArgument, out var handoff)) return;
             if (handoff.Entity != "systemuser" && handoff.Entity != "team") return;
             var target = new Target(handoff.Entity == "team" ? Mode.Team : Mode.User, handoff.Id, handoff.Name);
 
-            // The host calls this from its own message-broker path, so hop onto this control's message loop before
-            // touching any of its state. On a cold launch that is before there is a window or a connection.
             void Open(object sender, EventArgs e)
             {
                 HandleCreated -= Open;
@@ -258,9 +232,7 @@ namespace UserTeamRoleInspector
             else HandleCreated += Open;
         }
 
-        // ------------------------------------------------------------------ Reading
-
-        /// <summary>Loads the list that is open. Passed to ExecuteMethod, so it must not get an overload.</summary>
+        /// <summary>Loads the list that is open.</summary>
         private void LoadList()
         {
             var mode = _desk.Mode;
@@ -273,7 +245,6 @@ namespace UserTeamRoleInspector
         private static IReadOnlyList<IRecord> ReadList(TeamRoleInspectionService service, Mode mode) =>
             mode == Mode.User ? service.RetrieveUsers() : mode == Mode.Team ? (IReadOnlyList<IRecord>)service.RetrieveTeams() : service.RetrieveRoles();
 
-        // The lists don't need the business units, so they must not fail with them.
         private static (List<BusinessUnitItem>, string) ReadBusinessUnits(TeamRoleInspectionService service)
         {
             try
@@ -289,7 +260,6 @@ namespace UserTeamRoleInspector
         /// <summary>The user picks a record, or it was asked for.</summary>
         private void ReadRecord(IRecord record)
         {
-            // For the other copies of a role. The list is never changed, only replaced.
             var list = _desk.List;
             Run(SessionJob.Detail, (record is RoleItem ? "users and teams with " : "roles of ") + record.Name,
                 service => record is UserItem user ? Answer.Of(user, service.GetAssignments(user.Id))
@@ -298,9 +268,6 @@ namespace UserTeamRoleInspector
                 () => _desk.ReadStarts(record),
                 _desk.ReadEnds);
         }
-
-        // Each reads everything again, because the lists can be old and don't hold the roles. Passed to
-        // ExecuteMethod, so none may get an overload.
 
         private void ExportUsers() => Export("Roles of all users", service => service.ExportUsers(),
             table => $"{table.RecordCount:N0} users with {table.AssignmentCount:N0} role assignments",
@@ -334,7 +301,6 @@ namespace UserTeamRoleInspector
         private void Export(string name, Func<TeamRoleInspectionService, ExportTable> read, Func<ExportTable, string> count, string note = "")
         {
             var environment = EnvironmentName;
-            // With the mark at the start, because Excel takes the file for ANSI without it.
             Run(SessionJob.Read, char.ToLowerInvariant(name[0]) + name.Substring(1), read, ExportStarts, table => Save(
                 table.ToCsv(CultureInfo.CurrentCulture.TextInfo.ListSeparator), new UTF8Encoding(true),
                 ExportTable.FileName(name, environment, DateTime.Now),
@@ -361,7 +327,6 @@ namespace UserTeamRoleInspector
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
                     if (IsDisposed) return;
-                    // Usually the last export, still open in Excel.
                     if (MessageBox.Show(this, $"The file could not be saved.\r\n\r\n{e.Message}", "Export failed",
                             MessageBoxButtons.RetryCancel, MessageBoxIcon.Error) != DialogResult.Retry) return;
                     path = AskWhereToSave(this, Path.GetFileName(path));
@@ -369,7 +334,6 @@ namespace UserTeamRoleInspector
             }
         }
 
-        /// <summary>The chosen path, or null if the user cancels. A field, because a test rig can't answer a file dialog.</summary>
         private Func<IWin32Window, string, string> AskWhereToSave = (owner, fileName) =>
         {
             var extension = Path.GetExtension(fileName).TrimStart('.');
@@ -380,7 +344,6 @@ namespace UserTeamRoleInspector
         private static string FileType(string extension) =>
             extension == "drawio" ? "draw.io diagram" : extension == "mmd" ? "Mermaid text" : "CSV file";
 
-        /// <summary>Ends the read of a record before its next page. Nobody waits for it once something newer has started.</summary>
         private Action _stopRead = () => { };
 
         /// <summary>
@@ -392,17 +355,13 @@ namespace UserTeamRoleInspector
         {
             if (!_session.MayStart(job))
             {
-                // While connecting, the host lets the user click Load twice. The second connection makes
-                // the first load worthless, so the second load has to follow.
                 if (job == SessionJob.Load) _loadNext = true;
                 return;
             }
 
-            // The service is taken here and not in Work: by the time the worker runs, Service may be another one.
             _stopRead();
             var isStopped = false;
             _stopRead = () => System.Threading.Volatile.Write(ref isStopped, true);
-            // The others lock the screen, and can be cancelled.
             var locks = job != SessionJob.Detail;
             var service = new TeamRoleInspectionService(Service, () => System.Threading.Volatile.Read(ref isStopped) || locks && stopBar.StopRequested());
 
@@ -428,7 +387,6 @@ namespace UserTeamRoleInspector
                     var isCancelled = !isSwitched && args.Error is OperationCanceledException;
                     if (isUsable && job != SessionJob.Read) ends((T)args.Result);
                     if (!isUsable && !isSwitched && job == SessionJob.Detail) _desk.ReadFails();
-                    // Before the lock goes, so that the focus finds what had it.
                     ShowDesk();
                     if (locks) SetLocked(false);
 
@@ -436,7 +394,6 @@ namespace UserTeamRoleInspector
                     else if (isSwitched && job == SessionJob.Read) _notice.Say(Tone.Warning, "The connection or the user was switched while the export was being read, so nothing was saved.");
                     else if (!isUsable && !isSwitched && !isCancelled) _notice.Say(Tone.Error, $"The {what} could not be {(job == SessionJob.Load ? "loaded" : "read")}{environment}. {args.Error.Message}");
 
-                    // Saving a file waits for the user, and XrmToolBox may close the tool meanwhile.
                     if (IsDisposed || !locks) return;
                     if (_loadNext)
                     {
@@ -448,7 +405,6 @@ namespace UserTeamRoleInspector
             });
         }
 
-        // WorkAsync shows a message but leaves the controls usable.
         private void SetLocked(bool isLocked)
         {
             if (isLocked) _focused = FindFocused(this);
@@ -458,7 +414,6 @@ namespace UserTeamRoleInspector
                 stopBar.Start("Cancel", isChange: false);
                 return;
             }
-            // In this order, so that the focus goes from the stop button back to where it was. Another tool keeps it.
             var isHere = FindForm()?.ContainsFocus == true;
             stopBar.Finish();
             if (isHere && _focused?.CanFocus == true) _focused.Focus();

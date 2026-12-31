@@ -6,19 +6,12 @@ using System.Xml.Linq;
 
 namespace UserTeamRoleInspector.Core
 {
-    /// <summary>
-    /// Draws the table of <see cref="TeamRoleInspectionService.ExportBusinessUnits"/>, from left to right,
-    /// because a wide tree is easier to scroll down than sideways. Both formats are plain text, so no library
-    /// is needed.
-    /// </summary>
     public sealed class BusinessUnitDiagram
     {
         private const int Width = 220, Height = 80, ColumnGap = 60, RowGap = 20;
 
-        /// <summary>A longer name would push the details out of its box.</summary>
         private const int MaxNameLength = 80;
 
-        /// <summary>Control characters, and what XML does not allow.</summary>
         private static readonly Regex Unprintable = new Regex(@"[\u0000-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]");
 
         private sealed class Box
@@ -36,7 +29,6 @@ namespace UserTeamRoleInspector.Core
 
         public BusinessUnitDiagram(ExportTable businessUnits)
         {
-            // The rows are in the order of the tree, so the parent is the last one a level higher.
             var open = new Stack<Box>();
             foreach (var row in businessUnits.Rows)
             {
@@ -76,8 +68,6 @@ namespace UserTeamRoleInspector.Core
                 text.Append($"    bu{numbers[box.Parent]} --> bu{numbers[box]}\n");
             return text.Append("    classDef disabled stroke-dasharray: 4 4\n").ToString();
 
-            // As numbers, because a name like "1. Sales" or "*North*" would be read as Markdown and "<b>" as HTML.
-            // The invisible character at the start (8288) is for Mermaid 11, which looks for lists after that.
             string Escape(string name) => "#8288;" + Regex.Replace(name, @"[!-+\-.:-@\[-`{-~]", match => $"#{(int)match.Value[0]};");
         }
 
@@ -90,7 +80,6 @@ namespace UserTeamRoleInspector.Core
                 new XElement("mxCell", new XAttribute("id", "1"), new XAttribute("parent", "0")));
             foreach (var box in _boxes)
             {
-                // Without html=1, so a name is shown as it is.
                 cells.Add(new XElement("mxCell", new XAttribute("id", "bu" + numbers[box]), new XAttribute("value", $"{box.Name}\n{box.Details}"),
                     new XAttribute("style", "rounded=1;whiteSpace=wrap;overflow=hidden;" + (box.IsDisabled
                         ? "dashed=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;"
@@ -115,7 +104,6 @@ namespace UserTeamRoleInspector.Core
         {
             var line = 0;
             foreach (var box in _boxes.Where(b => b.Children.Count == 0)) box.Y = line++ * (Height + RowGap);
-            // Children come after their parent in the list, so from the end they are all placed already.
             foreach (var box in Enumerable.Reverse(_boxes).Where(b => b.Children.Count > 0)) box.Y = (box.Children.First().Y + box.Children.Last().Y) / 2;
         }
     }

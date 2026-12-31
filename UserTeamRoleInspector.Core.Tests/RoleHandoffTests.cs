@@ -3,16 +3,6 @@ using Xunit;
 
 namespace UserTeamRoleInspector.Core.Tests
 {
-    /// <summary>
-    /// Tests for <see cref="RoleHandoff"/> - the payload "Modernized BU Security Role Assigner" hands
-    /// this tool over XrmToolBox's message bus (issue #17 in that repo).
-    /// <para>
-    /// Every payload here is a literal string, never one built by our own encoder: the sender is
-    /// a separately built, separately versioned assembly, so what has to keep working is the wire
-    /// format itself. A round-trip test would stay green through a format change that breaks
-    /// every Role Assigner build already installed.
-    /// </para>
-    /// </summary>
     public class RoleHandoffTests
     {
         private const string UserPayload =
@@ -43,7 +33,6 @@ namespace UserTeamRoleInspector.Core.Tests
             Assert.Null(handoff.BusinessUnitName);
         }
 
-        // Dataverse names can carry the very characters the payload uses as separators.
         [Theory]
         [InlineData("A%20%26%20B%20%3D%20C", "A & B = C")]
         [InlineData("name%3Fwith%26every%3Dseparator", "name?with&every=separator")]
@@ -58,8 +47,6 @@ namespace UserTeamRoleInspector.Core.Tests
             Assert.Equal(expected, handoff.Name);
         }
 
-        // The sender may add keys while v stays 1, so an older build of this tool has to ignore
-        // what it doesn't know rather than reject the whole handoff.
         [Fact]
         public void IgnoresKeysItDoesNotKnow()
         {
@@ -69,21 +56,20 @@ namespace UserTeamRoleInspector.Core.Tests
         }
 
         [Theory]
-        [InlineData(null)]                                          // no payload at all
-        [InlineData("")]                                            // empty payload
-        [InlineData("<fetch><entity name='account' /></fetch>")]    // another tool's payload
-        [InlineData("xtbrolehandoff:v=1&entity=team")]              // no id
-        [InlineData("xtbrolehandoff:v=1&entity=team&id=not-a-guid")]// unparsable id
-        [InlineData("xtbrolehandoff:v=1&id=33333333-3333-3333-3333-333333333333")] // no entity
-        [InlineData("xtbrolehandoff:v=2&entity=team&id=33333333-3333-3333-3333-333333333333")] // future format
-        [InlineData("xtbrolehandoff:entity=team&id=33333333-3333-3333-3333-333333333333")] // unversioned
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("<fetch><entity name='account' /></fetch>")]
+        [InlineData("xtbrolehandoff:v=1&entity=team")]
+        [InlineData("xtbrolehandoff:v=1&entity=team&id=not-a-guid")]
+        [InlineData("xtbrolehandoff:v=1&id=33333333-3333-3333-3333-333333333333")]
+        [InlineData("xtbrolehandoff:v=2&entity=team&id=33333333-3333-3333-3333-333333333333")]
+        [InlineData("xtbrolehandoff:entity=team&id=33333333-3333-3333-3333-333333333333")]
         public void RejectsAnythingItCannotSafelyAct(string payload)
         {
             Assert.False(RoleHandoff.TryParse(payload, out var handoff));
             Assert.Null(handoff);
         }
 
-        // TargetArgument is dynamic, so any tool can hand us any object.
         [Fact]
         public void RejectsANonStringPayload()
         {
@@ -98,7 +84,6 @@ namespace UserTeamRoleInspector.Core.Tests
                 "xtbrolehandoff:v=1&entity=team&id=00000000-0000-0000-0000-000000000000", out _));
         }
 
-        // A malformed escape would otherwise surface as a UriFormatException in the UI.
         [Fact]
         public void SurvivesAMalformedEscapeInAName()
         {

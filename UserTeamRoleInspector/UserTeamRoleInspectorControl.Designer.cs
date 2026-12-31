@@ -9,7 +9,6 @@ namespace UserTeamRoleInspector
     {
         private ToolStrip toolStrip;
         private ToolStripButton tsbLoad;
-        // What the list leaves out. Only those of the open list are shown.
         private CheckBox chkHideDisabled;
         private CheckBox chkHideUnused;
         private CheckBox chkIgnoreAgentTeams;
@@ -20,16 +19,13 @@ namespace UserTeamRoleInspector
         private ToolStripControlHost tshIgnoreAccessTeams;
         private ToolStripLabel tslEnvironment;
 
-        /// <summary>Covers the toolbar while a list or an export is read.</summary>
         private StopBar stopBar;
 
-        // Everything below the toolbar.
         private InspectorView view;
         private LookButton btnLoad;
         private LookButton btnExport;
         private LookButton btnGiveRoles;
         private MessageLine lineResult;
-        /// <summary>The list and the answer count differently.</summary>
         private MessageLine lineDifferent;
         private ToolTip toolTip;
 
@@ -38,7 +34,6 @@ namespace UserTeamRoleInspector
             this.SuspendLayout();
             this.toolTip = new ToolTip();
 
-            // ---- Toolbar ----
             this.tsbLoad = new ToolStripButton("Load / Refresh", null, this.tsbLoad_Click) { DisplayStyle = ToolStripItemDisplayStyle.Text, ToolTipText = "Load the users, teams or roles (F5)." };
             this.chkHideDisabled = NewCheckBox("Hide disabled users");
             this.chkHideUnused = NewCheckBox("Hide roles that nobody has");
@@ -58,7 +53,6 @@ namespace UserTeamRoleInspector
             Look.Style(this.toolStrip, isToolbar: true);
             this.stopBar = new StopBar(this.toolStrip);
 
-            // ---- Actions ----
             this.btnLoad = new LookButton { Text = "&Load / Refresh", IsPrimary = true };
             this.btnLoad.Click += this.tsbLoad_Click;
             this.btnExport = new LookButton { Text = "&Export", AccessibleRole = AccessibleRole.ButtonDropDown };
@@ -70,7 +64,6 @@ namespace UserTeamRoleInspector
                 "Opens the Role Assigner with the direct roles of the selected user, or the roles of the selected team.\r\n" +
                 "You choose there who gets them. This tool changes nothing.");
 
-            // ---- Everything else ----
             this.lineResult = new MessageLine();
             this.lineDifferent = new MessageLine();
             this.view = new InspectorView(this._desk, this.btnLoad, this.btnExport, this.btnGiveRoles) { TabIndex = 2 };
@@ -79,7 +72,6 @@ namespace UserTeamRoleInspector
             this.view.Picked += this.ReadRecord;
             this.view.Asked += this.OpenRecord;
 
-            // The last one docks first.
             this.Controls.Add(this.view);
             this.Controls.Add(this.toolStrip);
             this.Controls.Add(this.stopBar);

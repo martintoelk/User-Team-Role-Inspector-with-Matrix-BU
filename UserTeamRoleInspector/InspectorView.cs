@@ -11,11 +11,6 @@ using Menu = AddonLook.Menu;
 
 namespace UserTeamRoleInspector
 {
-    /// <summary>
-    /// The screen: the answer in one sentence on top, the list to pick from on the left, and on the right every role or
-    /// person with where it comes from. A row there turns the question around. What it shows is in <see cref="Desk"/>. It is
-    /// made of the parts of the shared Mirror design, which are the same in every tool.
-    /// </summary>
     internal sealed class InspectorView : Panel
     {
         private readonly Desk _desk;
@@ -53,13 +48,10 @@ namespace UserTeamRoleInspector
             for (var i = 0; i < Controls.Count; i++) Controls[i].TabIndex = i;
         }
 
-        /// <summary>The user opens another list.</summary>
         public event Action<Mode> Opened;
 
-        /// <summary>The user picks a record of the list, or the same one again.</summary>
         public event Action<IRecord> Picked;
 
-        /// <summary>A row of the answer turns the question around.</summary>
         public event Action<Target> Asked;
 
         /// <summary>Results and errors stand below the sentence.</summary>
@@ -109,7 +101,7 @@ namespace UserTeamRoleInspector
             PerformLayout();
         }
 
-        /// <summary>The keys of the whole tool. Call it first in its ProcessCmdKey, so that they also work from the toolbar.</summary>
+        /// <summary>The keys of the whole tool. Call it first in its ProcessCmdKey.</summary>
         public bool HandleKey(Keys keys)
         {
             if (_blank.Visible || !Enabled) return false;
@@ -152,7 +144,6 @@ namespace UserTeamRoleInspector
 
             var wanted = _buttons.Sum(button => button.Wanted.Width + gap);
             var isStacked = Width - 2 * edge - wanted < Math.Max(this.Px(330), Width * 38 / 100);
-            // The facts about a role can be long. A narrow window keeps one line more free for them, so that nothing jumps.
             var height = _headline.FixedHeight + (Width < this.Px(1080) ? Look.Body.Height : 0);
             _headline.SetBounds(edge, top, Width - 2 * edge - (isStacked ? 0 : wanted + this.Px(12)), height);
             var right = Width - edge;
@@ -167,7 +158,6 @@ namespace UserTeamRoleInspector
             top = PlaceMessages(edge, (isStacked ? buttonTop + row : top + height) + this.Px(12));
 
             int space = this.Px(12), room = Width - 2 * edge - space, high2 = Math.Max(this.Px(60), Height - this.Px(16) - top);
-            // The list has four columns, the answer two.
             var left = room * (Width < this.Px(1080) ? 46 : 41) / 100;
             _records.SetBounds(edge, top, left, high2);
             _answer.SetBounds(edge + left + space, top, room - left, high2);
@@ -175,7 +165,6 @@ namespace UserTeamRoleInspector
 
         private int PlaceMessages(int edge, int top)
         {
-            // Not Visible: that is false as long as the tool itself is hidden.
             foreach (var line in _messages.Where(line => line.IsShown))
             {
                 line.SetBounds(edge, top, Width - 2 * edge, line.Height);
@@ -186,7 +175,6 @@ namespace UserTeamRoleInspector
         }
     }
 
-    /// <summary>One side: a switch on top, a search, and a list with a place for a sentence instead of rows.</summary>
     internal abstract class SidePane : Panel
     {
         protected readonly FindBox Find = new FindBox();
@@ -218,7 +206,6 @@ namespace UserTeamRoleInspector
             _switch = top;
             Controls.Add(top);
             Controls.Add(Find);
-            // In front of the empty list.
             Controls.Add(_none);
             Controls.AddRange(parts);
             for (var i = 0; i < Controls.Count; i++) Controls[i].TabIndex = i;
@@ -292,14 +279,12 @@ namespace UserTeamRoleInspector
         }
     }
 
-    /// <summary>The users, teams or roles to pick from.</summary>
     internal sealed class RecordPane : SidePane
     {
         private static readonly Mode[] Modes = { Mode.User, Mode.Team, Mode.Role };
         private readonly Desk _desk;
         private readonly Segments _modes;
         private const string AllSolutions = "All solutions";
-        /// <summary>With more solutions than this, the menu becomes a search.</summary>
         private const int MenuLimit = 12;
         private readonly FilterButton _solution = new FilterButton();
         private readonly RecordList _list;
@@ -357,7 +342,6 @@ namespace UserTeamRoleInspector
             SetFind(_desk.Find);
             int all = _desk.List.Count, visible = _desk.Visible().Count;
             var hasList = _desk.HasList(_desk.Mode);
-            // The business unit of a role stands right beside it.
             var what = noun + (_desk.Mode == Mode.Role ? "s or business units" : "s");
             Find.Say(!hasList ? $"Search {what}" : visible == all ? $"Search {all:N0} {what}" : $"Search {visible:N0} of {all:N0} {what}", $"Search {what}");
             _solution.IsShown = _solution.Visible = hasList && _desk.Solutions?.Count != 0;
@@ -374,7 +358,6 @@ namespace UserTeamRoleInspector
             if (_list == null || Width < 40) return;
             int edge = this.Px(12), gap = this.Px(8), line = this.Px(32), top = PlaceTop();
             var wanted = _solution.IsShown ? _solution.Wanted + gap : 0;
-            // Beside the search if there is room, otherwise in a line of its own.
             var isWrapped = Width - 2 * edge - wanted < this.Px(170);
             Find.SetBounds(edge, top, Width - 2 * edge - (isWrapped ? 0 : wanted), line);
             if (isWrapped) top += line + this.Px(6);
@@ -385,7 +368,6 @@ namespace UserTeamRoleInspector
         }
     }
 
-    /// <summary>What is selected in the list is what the answer is about.</summary>
     internal sealed class RecordList : RowList
     {
         private readonly Desk _desk;
@@ -402,10 +384,8 @@ namespace UserTeamRoleInspector
 
         private const int ColumnCount = 4;
 
-        /// <summary>By another column. <see cref="Fill"/> then shows it.</summary>
         public event EventHandler Sorted;
 
-        /// <summary>Another row, or the chosen one again: then it is read again.</summary>
         public event Action<IRecord> Picked;
 
         protected override int RowCount => _rows.Count;
@@ -419,7 +399,6 @@ namespace UserTeamRoleInspector
             }
             _isSyncing = true;
             Swap(() => _rows = _desk.Rows(), keepsPlace: false);
-            // Without rows the heads would name nothing.
             HeaderStyle = _rows.Count == 0 ? ColumnHeaderStyle.None : ColumnHeaderStyle.Clickable;
             _isSyncing = false;
             Fit();
@@ -448,7 +427,6 @@ namespace UserTeamRoleInspector
             ShowChosen();
         }
 
-        // Windows reports that nothing is selected before it reports the new row.
         protected override void OnSelectedIndexChanged(EventArgs e)
         {
             base.OnSelectedIndexChanged(e);
@@ -459,7 +437,6 @@ namespace UserTeamRoleInspector
                 _isWaiting = false;
                 if (IsDisposed) return;
                 var index = SelectedIndices.Count > 0 ? SelectedIndices[0] : -1;
-                // A click beside the rows would throw away what the whole screen is about.
                 if (index < 0 || index >= _rows.Count) ShowChosen();
                 else if (!IsChosen(_rows[index])) Picked?.Invoke(_rows[index]);
             }));
@@ -479,7 +456,6 @@ namespace UserTeamRoleInspector
             var index = FocusedIndex;
             if (e.Handled || index < 0 || index >= _rows.Count) return;
             var isEnter = e.KeyData == Keys.Enter || e.KeyData == Keys.Space;
-            // At first a row has the keyboard, but nothing is chosen. Windows would go to the second one, or nowhere in a list of one.
             if (SelectedIndices.Count == 0 && (isEnter || e.KeyData == Keys.Down || e.KeyData == Keys.Up)) FocusRow(index);
             else if (isEnter && IsChosen(_rows[index]) && !_desk.IsReading) Picked?.Invoke(_rows[index]);
             else if (!isEnter) return;
@@ -504,8 +480,6 @@ namespace UserTeamRoleInspector
             _desk.Sort(e.Column);
             Sorted?.Invoke(this, EventArgs.Empty);
         }
-
-        /* ---- drawing ---- */
 
         protected override void OnDrawColumnHeader(DrawListViewColumnHeaderEventArgs e)
         {
@@ -536,7 +510,6 @@ namespace UserTeamRoleInspector
             {
                 var room = new Rectangle(cell.X + this.Px(4), cell.Y, cell.Width - this.Px(8), cell.Height);
                 if (_desk.Columns[e.ColumnIndex].IsNumber) Look.Text(g, text, Look.Small, muted, room, TextFormatFlags.Right);
-                // The business unit tells roles of the same name apart, so it is as dark as the name.
                 else Draw.Marked(g, text, Look.Small, isChosen ? Look.OnLead : record is RoleItem ? Look.Ink : Look.InkMuted, room, _desk.Find, isOnLead: isChosen);
                 return;
             }
@@ -545,7 +518,6 @@ namespace UserTeamRoleInspector
             var font = isChosen ? Look.Strong : Look.Body;
             var remarks = _desk.RemarksOf(record);
             var gap = this.Px(8);
-            // The name only gives way to a warning. The rest is cut off first.
             var beside = remarks.Where(remark => remark.IsBad).Sum(remark => Draw.WidthOf(remark.Text, Look.Small) + 1 + gap);
             var width = Math.Min(Draw.WidthOf(text, font) + 1, inner.Width - beside);
             Draw.Marked(g, text, font, isChosen ? Look.OnLead : isSame ? Look.InkMuted : Look.Ink, new Rectangle(inner.X, inner.Y, width, inner.Height), _desk.Find, isOnLead: isChosen);
@@ -565,11 +537,9 @@ namespace UserTeamRoleInspector
             if (Columns.Count == ColumnCount) Fit();
         }
 
-        // The scroll bar comes and goes with the rows, so its place is always kept free.
         private void Fit()
         {
             var room = Math.Max(ColumnCount, Width - SystemInformation.VerticalScrollBarWidth - 4);
-            // Room for the head and the sign of the order.
             var numbers = Enumerable.Range(2, 2).Select(i => Math.Min(room / 5, Draw.WidthOf(_desk.Columns[i].Header, Look.Strong) + this.Px(_desk.SortedBy == i ? 24 : 10))).ToArray();
             var rest = room - numbers.Sum();
             var widths = new[] { rest - rest * 42 / 100, rest * 42 / 100, numbers[0], numbers[1] };
@@ -578,7 +548,6 @@ namespace UserTeamRoleInspector
         }
     }
 
-    /// <summary>The answer, as a list or as the tree of business units.</summary>
     internal sealed class AnswerPane : SidePane
     {
         private readonly Desk _desk;
@@ -591,7 +560,6 @@ namespace UserTeamRoleInspector
         private Answer _shown;
         private IList<BusinessUnitItem> _shownUnits;
         private bool _isTree;
-        /// <summary>What is searched for in the view that is not open.</summary>
         private string _otherFind = "";
 
         public AnswerPane(Desk desk) : base(Look.Surface)
@@ -677,7 +645,6 @@ namespace UserTeamRoleInspector
             if (_note == null || _list == null || Width < 40) return;
             int edge = this.Px(12), line = this.Px(32), top = PlaceTop();
             int HeightOf(Label label) => TextRenderer.MeasureText(label.Text, label.Font, new Size(Width - 2 * edge - this.Px(16), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
-            // Not Visible: that is false as long as the tool itself is hidden.
             var hasTree = _isTree && !_desk.IsReading && _desk.UnitsError == null;
             if (_isTree ? hasTree : _desk.Answer != null)
             {
@@ -687,7 +654,6 @@ namespace UserTeamRoleInspector
                 top += line + this.Px(6);
             }
             var foot = _note.Text.Length == 0 ? this.Px(8) : HeightOf(_note) + this.Px(14);
-            // A very low window needs the rows more.
             if (Height - top - foot < this.Px(80)) foot = this.Px(8);
             if (_places.Text.Length > 0)
             {
@@ -712,7 +678,6 @@ namespace UserTeamRoleInspector
         }
     }
 
-    /// <summary>The answer in groups that say where each row comes from.</summary>
     internal sealed class AnswerList : RowList
     {
         private const int NameColumn = 0, UnitColumn = 1, TurnColumn = 2;
@@ -729,10 +694,8 @@ namespace UserTeamRoleInspector
             foreach (var head in Heads) Columns.Add(head);
         }
 
-        /// <summary>A row was clicked, or Enter was pressed on it.</summary>
         public event Action<Target> Asked;
 
-        /// <summary>By another column. <see cref="Fill"/> then sorts.</summary>
         public event EventHandler Sorted;
 
         protected override int RowCount => _lines.Count;
@@ -743,7 +706,6 @@ namespace UserTeamRoleInspector
         {
             _find = find;
             for (var i = 0; i < TurnColumn; i++) Columns[i].Text = IsSorted(i) ? $"{Heads[i]} (sorted {(_isDown ? "down" : "up")})" : Heads[i];
-            // Without rows the heads would name nothing.
             HeaderStyle = answer == null ? ColumnHeaderStyle.None : ColumnHeaderStyle.Clickable;
             Swap(() => _lines = answer?.Lines(find, _byUnit, _isDown) ?? new List<AnswerLine>(), keepsPlace: false);
             Fit();
@@ -781,7 +743,6 @@ namespace UserTeamRoleInspector
                 : name + this.Px(line.Row.IsDisabled ? 100 : 24) + (line.Row.Also.Length > 0 ? Draw.WidthOf(line.Row.Also, Look.Small) + this.Px(12) : 0) > Columns[NameColumn].Width || second + this.Px(14) > Columns[UnitColumn].Width;
         }
 
-        // The first cell is the whole row in words, because that is what a screen reader gets.
         protected override ListViewItem MakeItem(int index) => new ListViewItem(new[] { _lines[index].Spoken, Second(_lines[index]), "" });
 
         private AnswerLine LineAt(int index) => index >= 0 && index < _lines.Count ? _lines[index] : null;
@@ -809,7 +770,6 @@ namespace UserTeamRoleInspector
             else if (e.KeyData == (Keys.Control | Keys.C)) Copy(line);
             else if (e.KeyData == Keys.Apps || e.KeyData == (Keys.F10 | Keys.Shift)) OpenMenu(line, new Point(this.Px(40), GetItemRect(FocusedIndex).Bottom));
             else return;
-            // Or Windows beeps, because no row starts with it.
             e.Handled = e.SuppressKeyPress = true;
         }
 
@@ -826,7 +786,6 @@ namespace UserTeamRoleInspector
 
         /// <summary>For a cell each.</summary>
         internal static void Copy(params string[] parts) =>
-            // Another program can have the clipboard for a moment.
             Clipboard.SetDataObject(string.Join("\t", parts.Where(part => part.Length > 0)), true, 5, 100);
 
         protected override void OnColumnClick(ColumnClickEventArgs e)
@@ -837,8 +796,6 @@ namespace UserTeamRoleInspector
             _byUnit = e.Column == UnitColumn;
             Sorted?.Invoke(this, EventArgs.Empty);
         }
-
-        /* ---- drawing ---- */
 
         protected override void OnDrawColumnHeader(DrawListViewColumnHeaderEventArgs e)
         {
@@ -857,7 +814,6 @@ namespace UserTeamRoleInspector
         {
             var line = LineAt(e.ItemIndex);
             if (line == null) return;
-            // The whole row every time, because Windows can ask for a single cell and a heading goes over all of them.
             Draw.Within(e.Graphics, CellBounds(e.ColumnIndex, e.Bounds), () => DrawLine(e.Graphics, RowBounds(e.Bounds), e.Item, line));
         }
 
