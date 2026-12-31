@@ -9,29 +9,17 @@
     <license type="expression">MIT</license>
     <description>XrmToolBox plugin. Built for modernized business units (matrix data access): see every user role and team role, and which business unit each one comes from. Shows whether a role is direct or through a team. Read-only.</description>
     <projectUrl>https://github.com/martintoelk/User-Team-Role-Inspector-with-Matrix-BU</projectUrl>
-    <!-- <icon> embeds the logo for modern NuGet clients. Forward slash here, not backslash: a
-         .nupkg is a zip, so zip entries always use "/". Do not add <iconUrl>: the XrmToolBox
-         portal requires NuGet's hosted icon URL, which NuGet derives from this entry. -->
     <icon>images/icon.png</icon>
     <readme>README.md</readme>
-    <!-- Tags must start with the literal word "XrmToolBox" - that's how the store's crawler finds it. -->
     <tags>XrmToolBox Plugins UserTeamRoleInspector SecurityRoles Teams BusinessUnits</tags>
     <dependencies>
-      <!-- "XrmToolBox" is a convention-only id, not an installable NuGet.org package - read by
-           XrmToolBox's own in-app updater as "minimum host version this plugin was built/tested
-           against". Mirrors the version pinned in the sibling Assigner repo's nuspec; revisit
-           once actually built/tested against a specific host build. -->
       <dependency id="XrmToolBox" version="1.2026.8.76" />
     </dependencies>
   </metadata>
   <files>
-    <!-- Plugin DLL must sit under a "Plugins" folder inside the package. Core.dll is a
-         dependency of the plugin DLL, so it needs to sit alongside it, not under Plugins. -->
     <file src="UserTeamRoleInspector\bin\Release\UserTeamRoleInspector.dll" target="lib/net48/Plugins/UserTeamRoleInspector.dll" />
     <file src="UserTeamRoleInspector\bin\Release\UserTeamRoleInspector.Core.dll" target="lib/net48/Plugins/UserTeamRoleInspector.Core.dll" />
     <file src="README.md" target="README.md" />
-    <!-- Package icon (checklist: "Nuget package has an Icon url") - reuses the plugin's own
-         tile image (BigImageBase64 in Plugin.cs), same as the sibling Assigner repo. -->
     <file src="nuget\icon.png" target="images/icon.png" />
   </files>
 </package>

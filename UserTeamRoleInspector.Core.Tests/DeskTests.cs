@@ -84,7 +84,6 @@ namespace UserTeamRoleInspector.Core.Tests
                 return desk.Rows().Select(row => string.Join(" | ", new[] { row.Name }.Concat(desk.RemarksOf(row).Select(remark => remark.Text)))).ToArray();
             }
 
-            // Only people with the same name need it, and those who were found by just that.
             Assert.Equal(new[] { "Ann | ann@contoso.com", "Ann | disabled | ann2@contoso.com", "Bo" }, Found(""));
             Assert.Equal(new[] { "Bo" }, Found("bo"));
             Assert.Equal(new[] { "Bo | bo@contoso.com" }, Found("BO@"));
@@ -129,7 +128,6 @@ namespace UserTeamRoleInspector.Core.Tests
             Assert.Equal(new[] { inside }, desk.Rows());
             desk.ReadStarts(outside);
             Assert.Equal(new[] { inside, outside }, desk.Rows());
-            // A refresh keeps it as long as it is there.
             desk.LoadStarts();
             Load(inside, outside);
             Assert.Equal(new[] { inside }, desk.Rows());
@@ -178,8 +176,8 @@ namespace UserTeamRoleInspector.Core.Tests
         {
             var desk = new Desk();
             desk.Want(new Target(Mode.User, Bob.Id, "Bob"));
-            desk.Switched();   // the first connection
-            desk.LoadStarts(); // and it fails
+            desk.Switched();
+            desk.LoadStarts();
             Assert.Equal(NextStep.Load, desk.Next(out _));
 
             desk.LoadStarts();
@@ -191,11 +189,8 @@ namespace UserTeamRoleInspector.Core.Tests
             Assert.Equal(NextStep.None, desk.Next(out _));
         }
 
-        /* ---- every order of events ---- */
-
         private enum Event { OpenUsers, OpenTeams, WantBob, WantAgents, WantNobody, Load, LoadEnds, LoadFails, LoadCancelled, Read, ReadEnds, ReadFails, Export, ExportStops, Switch }
 
-        /// <summary>The desk together with the session that says what may run, as the control uses them.</summary>
         private sealed class Tool
         {
             public readonly Desk Desk = new Desk();
@@ -288,7 +283,6 @@ namespace UserTeamRoleInspector.Core.Tests
                         return true;
                     case Event.Export:
                         if (!Desk.HasLists || !Session.TryStart(SessionJob.Read, out _ticket)) return false;
-                        // An export drops a record that is still being read.
                         if (Desk.IsReading) Desk.Drop();
                         return true;
                     case Event.ExportStops:
@@ -318,7 +312,6 @@ namespace UserTeamRoleInspector.Core.Tests
                 Assert.False(Desk.IsReading && Desk.HasFailed);
                 Assert.True(Desk.Wanted == null || Desk.Wanted.Mode == Desk.Mode, "its list is the one that is open");
                 Assert.Same(Asked, Desk.Wanted);
-                // Only a load that was not successful leaves a request waiting without anything running.
                 Assert.True(Desk.Wanted == null || Session.Job == SessionJob.Load || Session.Job == SessionJob.Read || !Desk.HasList(Desk.Wanted.Mode), "a request waits for nothing");
             }
         }

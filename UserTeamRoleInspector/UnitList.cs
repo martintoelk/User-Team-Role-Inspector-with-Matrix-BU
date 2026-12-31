@@ -9,11 +9,9 @@ using Menu = AddonLook.Menu;
 
 namespace UserTeamRoleInspector
 {
-    /// <summary>The business units as a tree, with what the selected record has in each. The rules are in <see cref="UnitTree"/>.</summary>
     internal sealed class UnitList : RowList
     {
         private const int NameColumn = 0, NoteColumn = 1, TurnColumn = 2, ColumnCount = 3;
-        /// <summary>From this level on the row says it, because the steps get smaller in a deep tree.</summary>
         private const int DeepLevel = 8;
 
         private UnitTree _tree = new UnitTree(new BusinessUnitItem[0]);
@@ -21,7 +19,6 @@ namespace UserTeamRoleInspector
         private int _deepest = 1;
         private bool _isBlank;
         private bool _isSyncing;
-        /// <summary>The key of the row that somebody went to.</summary>
         private string _active;
 
         public UnitList()
@@ -32,21 +29,16 @@ namespace UserTeamRoleInspector
             Look.Follow(this, Redraw);
         }
 
-        /// <summary>A role, user or team was clicked, or Enter was pressed on it.</summary>
         public event Action<Target> Asked;
 
-        /// <summary>Something was opened or closed.</summary>
         public event EventHandler Changed;
 
-        /// <summary>The line above the tree.</summary>
         public string Places => _tree.Places;
 
         public int UnitCount => _tree.Count;
 
-        /// <summary>What "all" does now: open (true) or close (false). Null: nothing.</summary>
         public bool? OpensAll => _tree.IsSearch ? null : UnitTree.OpensAll(_rows);
 
-        /// <summary>Shows no rows, while something is read or if it could not be.</summary>
         public bool IsBlank
         {
             set
@@ -72,7 +64,6 @@ namespace UserTeamRoleInspector
         {
             var tree = _tree.Search(text, _active);
             Show(tree, false);
-            // The first hits, or back to the row that somebody went to.
             if (tree.IsSearch) _active = null;
             else GoTo(_active ?? tree.HomeKey);
         }
@@ -114,7 +105,6 @@ namespace UserTeamRoleInspector
             _isSyncing = false;
         }
 
-        // A list that was never on the screen has no place to go to.
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
@@ -130,8 +120,6 @@ namespace UserTeamRoleInspector
             if (!_isSyncing && Focused && KeyAt(FocusedIndex) is string key) _active = key;
         }
 
-        /* ---- what somebody does ---- */
-
         private void Act(TreeRow row)
         {
             _active = row.Key;
@@ -142,7 +130,6 @@ namespace UserTeamRoleInspector
             }
             var known = new HashSet<string>(_rows.Select(one => one.Key));
             Turn(row.Kind == TreeRowKind.Unit ? _tree.Toggle(row.UnitId) : _tree.Fill(row.Key));
-            // On to the first of those that were hidden.
             if (row.Kind != TreeRowKind.Unit) Go(_rows.FindIndex(one => !known.Contains(one.Key)));
         }
 
@@ -190,7 +177,6 @@ namespace UserTeamRoleInspector
             else if (e.KeyData == (Keys.Control | Keys.C)) Copy(row);
             else if (e.KeyData == Keys.Apps || e.KeyData == (Keys.F10 | Keys.Shift)) OpenMenu(row, new Point(this.Px(40), GetItemRect(index).Bottom));
             else return;
-            // Or Windows beeps, because no row starts with it.
             e.Handled = e.SuppressKeyPress = true;
         }
 
@@ -205,11 +191,8 @@ namespace UserTeamRoleInspector
 
         private static void Copy(TreeRow row) => AnswerList.Copy(row.Name, row.Note, row.Held?.UnitName ?? "");
 
-        /* ---- what a row says ---- */
-
         protected override string NameOf(int index) => _rows[index].Name;
 
-        // In a contrast theme Windows draws the rows. A picture is one pixel wide, and so is a step.
         protected override ListViewItem MakeItem(int index) =>
             new ListViewItem(new[] { _rows[index].Spoken, _rows[index].Note, "" }) { IndentCount = Look.IsOn ? 0 : _rows[index].Depth * this.Px(16) };
 
@@ -232,8 +215,6 @@ namespace UserTeamRoleInspector
 
         protected override string FullText(int index) => !IsCut(index) ? ""
             : string.Join("\n", new[] { _rows[index].Name, _rows[index].Home }.Concat(Words(_rows[index])).Concat(new[] { _rows[index].Note }).Where(text => text.Length > 0));
-
-        /* ---- drawing ---- */
 
         private void Fit()
         {
@@ -263,7 +244,6 @@ namespace UserTeamRoleInspector
         {
             var row = RowOf(e.ItemIndex);
             if (row == null) return;
-            // The whole row every time, because Windows can ask for a single cell.
             Draw.Within(e.Graphics, CellBounds(e.ColumnIndex, e.Bounds), () => DrawRow(e.Graphics, RowBounds(e.Bounds), e.Item, row));
         }
 
@@ -312,7 +292,7 @@ namespace UserTeamRoleInspector
             Draw.Arrow(g, new Point(turn.X + turn.Width / 2, middle), false, isHot || hasRing ? Look.Ink : Look.LineStrong);
         }
 
-        /// <summary>From every business unit to what is below it.</summary>
+        /// <summary>Another user is impersonated, or nobody any more.</summary>
         private void DrawLines(Graphics g, Rectangle bounds, TreeRow row)
         {
             var middle = bounds.Y + bounds.Height / 2;

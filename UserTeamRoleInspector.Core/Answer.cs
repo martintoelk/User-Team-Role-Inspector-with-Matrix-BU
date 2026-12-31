@@ -5,7 +5,6 @@ using AddonMirror;
 
 namespace UserTeamRoleInspector.Core
 {
-    /// <summary>What is looked at: one kind of record, and one list of them.</summary>
     public enum Mode
     {
         User,
@@ -13,7 +12,6 @@ namespace UserTeamRoleInspector.Core
         Role
     }
 
-    /// <summary>A record in one of the lists.</summary>
     public interface IRecord
     {
         Guid Id { get; }
@@ -21,7 +19,6 @@ namespace UserTeamRoleInspector.Core
         string BusinessUnitName { get; }
     }
 
-    /// <summary>A record that can be looked at next.</summary>
     public sealed class Target
     {
         public Target(Mode mode, Guid id, string name)
@@ -36,7 +33,6 @@ namespace UserTeamRoleInspector.Core
         public string Name { get; }
     }
 
-    /// <summary>One role, or one user who has it.</summary>
     public sealed class AnswerRow
     {
         public AnswerRow(Target opens, string businessUnitName, bool isDisabled = false)
@@ -46,16 +42,13 @@ namespace UserTeamRoleInspector.Core
             IsDisabled = isDisabled;
         }
 
-        /// <summary>The row turns the question around.</summary>
         public Target Opens { get; }
         public string Name => Opens.Name ?? "";
         public string BusinessUnitName { get; }
         public bool IsDisabled { get; }
-        /// <summary>The other ways to the same role or user, such as "also direct".</summary>
         public string Also { get; internal set; } = "";
     }
 
-    /// <summary>Says where the rows below it come from.</summary>
     public sealed class AnswerGroup
     {
         public AnswerGroup(string title, string about, IEnumerable<AnswerRow> rows, Target opens = null)
@@ -68,12 +61,10 @@ namespace UserTeamRoleInspector.Core
 
         public string Title { get; }
         public string About { get; }
-        /// <summary>The team, if they come through one.</summary>
         public Target Opens { get; }
         public IReadOnlyList<AnswerRow> Rows { get; }
     }
 
-    /// <summary>One line of the list: a group, a row in it, or neither if the group is empty.</summary>
     public sealed class AnswerLine
     {
         public AnswerLine(AnswerGroup group, AnswerRow row = null, int count = 0, bool isNone = false)
@@ -86,26 +77,19 @@ namespace UserTeamRoleInspector.Core
 
         public AnswerGroup Group { get; }
         public AnswerRow Row { get; }
-        /// <summary>How many rows of the group are shown.</summary>
         public int Count { get; }
         public bool IsNone { get; }
 
-        /// <summary>Where Enter or a click goes. Null: nowhere.</summary>
         public Target Opens => Row != null ? Row.Opens : IsNone ? null : Group.Opens;
 
         public string Name => Row != null ? Row.Name : IsNone ? "None" : Group.Title;
 
-        /// <summary>The whole line in words. A screen reader reads one at a time, so a row also says where it comes from.</summary>
         public string Spoken => string.Join(", ", (Row != null
             ? new[] { Row.Name, Row.IsDisabled ? "disabled" : "", Row.Also, Row.BusinessUnitName.Length > 0 ? "business unit " + Row.BusinessUnitName : "", Group.Title }
             : IsNone ? new[] { "None", Group.Title }
             : new[] { Group.Title, Count.ToString("N0"), Group.About, Group.Opens != null ? "Enter shows this team" : "" }).Where(text => text.Length > 0));
     }
 
-    /// <summary>
-    /// Everything about one record, in sentences and in groups that say where it comes from. Made at once from what was
-    /// read, so there is never half an answer. The Power Platform ToolBox version has the same in src/domain/answer.ts.
-    /// </summary>
     public sealed class Answer
     {
         private Answer(Mode mode, IRecord item)
@@ -115,18 +99,12 @@ namespace UserTeamRoleInspector.Core
 
         public Target Target { get; }
 
-        /// <summary>The answer in one sentence.</summary>
         public string Sentence { get; private set; }
-        /// <summary>The facts below the sentence.</summary>
         public string Facts { get; private set; }
         public IReadOnlyList<AnswerGroup> Groups { get; private set; }
-        /// <summary>What Dataverse doesn't know about the members of Microsoft Entra groups. Empty if it doesn't matter.</summary>
         public string EntraNote { get; private set; } = "";
-        /// <summary>Only roles the record holds itself. Those through teams come with the membership of the team.</summary>
         public IReadOnlyList<Guid> OwnRoles { get; private set; } = new Guid[0];
-        /// <summary>Where the list counted something else than what was read. Empty if it all agrees.</summary>
         public string Differences { get; private set; }
-        /// <summary>For the tree of business units.</summary>
         public Marks Marks { get; private set; }
 
         public static Answer Of(UserItem item, UserRoleInspectionResult result)
@@ -134,7 +112,6 @@ namespace UserTeamRoleInspector.Core
             var direct = result.Assignments.Where(a => a.Source == AssignmentSource.Direct).ToList();
             var derived = result.Assignments.Where(a => a.Source == AssignmentSource.Team).ToList();
             AnswerRow Row(Assignment a) => RoleRow(a.RoleId, a.RoleName, a.RoleBusinessUnitId, a.RoleBusinessUnitName, result.HomeBusinessUnitId);
-            // A role in several ways is one thing in the tree.
             var held = result.Assignments.GroupBy(a => a.RoleId).Select(same => new Held(new Target(Mode.Role, same.Key, same.First().RoleName),
                 Marks.Ways(same.Any(a => a.Source == AssignmentSource.Direct), same.Where(a => a.Source == AssignmentSource.Team).Select(a => a.SourceTeamName)),
                 same.First().RoleBusinessUnitId, same.First().RoleBusinessUnitName)).ToList();
@@ -198,10 +175,7 @@ namespace UserTeamRoleInspector.Core
         private static AnswerGroup ThroughTeam(Guid id, string name, string about, IEnumerable<AnswerRow> rows) =>
             new AnswerGroup("Through team " + name, about ?? "", rows, new Target(Mode.Team, id, name));
 
-        /// <summary>
-        /// Goes by the id: roles and people can share a name. Doesn't say that one way is enough, because a role through a
-        /// team can give less.
-        /// </summary>
+        /// <summary>Goes by the id: roles and people can share a name.</summary>
         private static IReadOnlyList<AnswerGroup> WithOtherWays(IEnumerable<AnswerGroup> all)
         {
             var groups = all.ToList();
@@ -215,7 +189,7 @@ namespace UserTeamRoleInspector.Core
             return groups;
         }
 
-        /// <summary>How the users get the role, because the groups can show one user several times.</summary>
+        /// <summary>How the users get the role.</summary>
         private static string Ways(RoleDetailResult result, List<TeamMemberItem> holders)
         {
             var disabled = holders.Count(user => user.IsDisabled);
@@ -225,8 +199,8 @@ namespace UserTeamRoleInspector.Core
         }
 
         /// <summary>
-        /// Every business unit has its own copy of a role, and only one of them is shown. So a short list of holders
-        /// must not look as if nobody else had the role. Empty if there are no other copies.
+        /// Every business unit has its own copy of a role, and only one of them is shown. Empty if there are no
+        /// other copies.
         /// </summary>
         private static string OtherCopies(IEnumerable<RoleItem> roles, RoleItem role)
         {
@@ -240,7 +214,6 @@ namespace UserTeamRoleInspector.Core
         private static string Compare(params (string Label, int Listed, int Read)[] counts) =>
             string.Join("; ", counts.Where(each => each.Listed != each.Read).Select(each => $"{each.Label} {each.Listed:N0} in the list, {each.Read:N0} here"));
 
-        /// <summary>The lines to show. A team that matches keeps all its rows.</summary>
         public List<AnswerLine> Lines(string find, bool byBusinessUnit, bool isDown)
         {
             var words = MirrorModel.WordsIn(find ?? "");

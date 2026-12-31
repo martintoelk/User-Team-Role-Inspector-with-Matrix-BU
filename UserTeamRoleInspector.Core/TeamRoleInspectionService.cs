@@ -7,19 +7,15 @@ using UserTeamRoleInspector.Core.Entities;
 
 namespace UserTeamRoleInspector.Core
 {
-    /// <summary>
-    /// Given a systemuserid, returns every security role the user effectively holds - Direct and
-    /// Team-Derived (CONTEXT.md) - one row per source. Depends only on IOrganizationService, so
-    /// it can be exercised in a unit test against a fake service - no WinForms, no
-    /// PluginControlBase/WorkAsync. Uses the early-bound entity classes under Generated/Entities
-    /// (regenerate via `pac modelbuilder build` - see issue #3's resolution for the invocation).
-    /// </summary>
     public class TeamRoleInspectionService
     {
         private readonly IOrganizationService _service;
         private readonly Func<bool> _isStopped;
 
-        /// <param name="isStopped">Asked before every page. True ends the read.</param>
+        /// <param name="isStopped">
+        /// All users for the picker, ordered by name, with their Home Business Unit and disabled flag. Disabled
+        /// ones are included.
+        /// </param>
         public TeamRoleInspectionService(IOrganizationService service, Func<bool> isStopped = null)
         {
             _isStopped = isStopped ?? (() => false);
@@ -78,8 +74,10 @@ namespace UserTeamRoleInspector.Core
         private Dictionary<Guid, int> RetrieveDirectRoleCounts() =>
             Count(ReadAll<SystemUserRoles>(SystemUserRoles.EntityLogicalName, SystemUserRoles.Fields.SystemUserRoleId, SystemUserRoles.Fields.SystemUserId), r => r.SystemUserId);
 
-        /// <summary>Team-Derived role count per user: the role counts of all their teams added up, so the same role
-        /// through two teams counts twice, as in <see cref="GetTeamDerivedAssignments"/>.</summary>
+        /// <summary>
+        /// Team-Derived role count per user: the role counts of all their teams added up. The same role through
+        /// two teams counts twice, as in <see cref="GetTeamDerivedAssignments"/>.
+        /// </summary>
         private Dictionary<Guid, int> RetrieveTeamDerivedRoleCounts()
         {
             var teamRoleCounts = RetrieveTeamRoleCounts();
@@ -98,9 +96,10 @@ namespace UserTeamRoleInspector.Core
         private static Dictionary<Guid, int> Count<T>(IEnumerable<T> rows, Func<T, Guid?> owner) =>
             rows.Where(r => owner(r).HasValue).GroupBy(r => owner(r).Value).ToDictionary(g => g.Key, g => g.Count());
 
-        /// <summary>All teams for the picker, ordered by name, with their own Business Unit and
-        /// Roles/Members counts (mirrors <see cref="RetrieveUsers"/>'s shape). All kinds of teams, marked, so that hiding some needs no other read
-        /// and one that was asked for is always found.</summary>
+        /// <summary>
+        /// All teams for the picker, ordered by name, with their own Business Unit and Roles/Members counts
+        /// (mirrors <see cref="RetrieveUsers"/>'s shape). All kinds of teams, marked.
+        /// </summary>
         public List<TeamItem> RetrieveTeams()
         {
             var query = new QueryExpression(Team.EntityLogicalName)
@@ -269,13 +268,9 @@ namespace UserTeamRoleInspector.Core
                 .ToList();
         }
 
-        /// <summary>The component type of a security role in a solution.</summary>
         private const int RoleComponent = 20;
 
-        /// <summary>
-        /// By role, as the id of its root copy: a solution holds that one. All of them at once, so that a filter by solution
-        /// never waits. Null if they can't be read: only a filter needs them, so the list must not fail with them.
-        /// </summary>
+        /// <summary>By role, as the id of its root copy. Null if they can't be read.</summary>
         private ILookup<Guid, SolutionItem> ReadSolutionsOfRoles()
         {
             try
@@ -397,11 +392,8 @@ namespace UserTeamRoleInspector.Core
         }
 
         /// <summary>
-        /// Roles the user effectively holds via team membership: teams the user belongs to
-        /// (teammembership), then each such team's roles (teamroles) with the role's own
-        /// Business Unit. Two-step - membership then roles - rather than one four-entity join,
-        /// mirroring the Assigner's per-entity query style and keeping each step fake-service
-        /// testable. No SDK message exposes this directly (see issue #3's resolution).
+        /// Roles the user effectively holds via team membership: teams the user belongs to (teammembership), then
+        /// each such team's roles (teamroles) with the role's own Business Unit.
         /// </summary>
         private List<Assignment> GetTeamDerivedAssignments(Guid userId)
         {
@@ -509,9 +501,7 @@ namespace UserTeamRoleInspector.Core
         }
 
         /// <summary>
-        /// Every role of every user, direct and through teams, read in one query per table however many
-        /// users there are. Not narrowed by anything on screen, so disabled users and all kinds of teams
-        /// are in it.
+        /// Every role of every user, direct and through teams, disabled users and all kinds of teams included.
         /// </summary>
         public ExportTable ExportUsers()
         {
@@ -538,7 +528,7 @@ namespace UserTeamRoleInspector.Core
                         return Held(roleId, "Through team", team == null ? ExportTable.NotReadable : team.Name,
                             team?.BusinessUnitId?.Name, team == null ? "" : GetTeamTypeLabel(team.TeamType));
                     })))
-                    .OrderBy(r => r[2], StringComparer.Ordinal) // "Direct" first
+                    .OrderBy(r => r[2], StringComparer.Ordinal)
                     .ThenBy(r => r[3], StringComparer.CurrentCultureIgnoreCase)
                     .ThenBy(r => r[0], StringComparer.CurrentCultureIgnoreCase)
                     .ThenBy(r => r[1], StringComparer.CurrentCultureIgnoreCase)
@@ -586,8 +576,7 @@ namespace UserTeamRoleInspector.Core
 
         /// <summary>
         /// Every business unit below its parent, in the order of a tree, with how many users and teams are
-        /// straight in it. The path repeats the names from the top, so that the file can be sorted and
-        /// filtered without losing where a business unit belongs.
+        /// straight in it. The path repeats the names from the top.
         /// </summary>
         public ExportTable ExportBusinessUnits()
         {
@@ -619,7 +608,6 @@ namespace UserTeamRoleInspector.Core
             var units = ReadAll<BusinessUnit>(BusinessUnit.EntityLogicalName, BusinessUnit.Fields.BusinessUnitId,
                 BusinessUnit.Fields.Name, BusinessUnit.Fields.ParentBusinessUnitId, BusinessUnit.Fields.IsDisabled);
             var known = new HashSet<Guid>(units.Select(u => u.Id));
-            // A business unit whose parent the caller may not read starts a tree of its own.
             var children = units.ToLookup(u => u.ParentBusinessUnitId != null && known.Contains(u.ParentBusinessUnitId.Id) ? u.ParentBusinessUnitId.Id : Guid.Empty);
 
             var tree = new List<BusinessUnitItem>();
@@ -655,7 +643,7 @@ namespace UserTeamRoleInspector.Core
             ReadAll<TeamRoles>(TeamRoles.EntityLogicalName, TeamRoles.Fields.TeamRoleId, TeamRoles.Fields.TeamId, TeamRoles.Fields.RoleId)
                 .ToLookup(r => r.TeamId.GetValueOrDefault(), r => r.RoleId.GetValueOrDefault());
 
-        /// <summary>All rows of a table. In the order of its key, because only a unique order pages without gaps.</summary>
+        /// <summary>All rows of a table, in the order of its key.</summary>
         private List<T> ReadAll<T>(string table, string key, params string[] columns) where T : Entity =>
             ReadAll<T>(new QueryExpression(table) { ColumnSet = new ColumnSet(columns) }, key);
 

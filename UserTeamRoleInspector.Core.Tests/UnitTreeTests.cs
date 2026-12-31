@@ -6,10 +6,6 @@ using Xunit;
 
 namespace UserTeamRoleInspector.Core.Tests
 {
-    /// <summary>
-    /// The first half goes through random trees with random clicks and searches, always the same ones, and checks the rules
-    /// of <see cref="UnitTree"/> after every step. The Power Platform ToolBox version has the same tests.
-    /// </summary>
     public class UnitTreeTests
     {
         private sealed class World
@@ -28,7 +24,6 @@ namespace UserTeamRoleInspector.Core.Tests
                     Units.Add(new BusinessUnitItem { Id = Guid.NewGuid(), Name = SomeName(), ParentId = Below(9) == 0 ? Guid.NewGuid() : (Guid?)null, IsDisabled = Below(6) == 0, Level = i == 0 ? 1 : 1 + Below(Units[i - 1].Level + 1) });
                 if (Below(6) > 0)
                 {
-                    // Some of them are in business units that can't be read.
                     var secret = new[] { Guid.NewGuid(), Guid.NewGuid() };
                     (Guid Id, string Name) Place()
                     {
@@ -110,7 +105,6 @@ namespace UserTeamRoleInspector.Core.Tests
             for (var at = 0; at < rows.Count; at++)
             {
                 var row = rows[at];
-                // The row above is a neighbour, the parent, or deeper. So every row has all its parents above it.
                 Assert.True(row.Depth <= (at == 0 ? 0 : rows[at - 1].Depth + 1));
                 if (row.Depth > 0)
                 {
@@ -118,7 +112,6 @@ namespace UserTeamRoleInspector.Core.Tests
                     Assert.True(IsUnit(parent), "only a business unit has something below it");
                     if (!IsUnit(row)) Assert.Equal(parent.UnitId, row.UnitId);
                 }
-                // The lines go on exactly as long as another row on the same level follows.
                 for (var step = 0; step < row.Depth; step++)
                     Assert.Equal(row.Guides[step], rows.Skip(at + 1).FirstOrDefault(one => one.Depth <= step + 1)?.Depth == step + 1);
                 if (IsUnit(row) && row.IsOpen != null) Assert.Equal(row.IsOpen, EndOf(rows, at) > at + 1);
@@ -129,7 +122,6 @@ namespace UserTeamRoleInspector.Core.Tests
                 }
             }
 
-            // Quiet means that neither the unit nor anything below it has to do with the record.
             var whole = Whole(tree);
             var busy = new HashSet<Guid>(world.Held.Select(one => one.UnitId));
             if (world.Marks != null) busy.Add(world.Marks.HomeId);
@@ -139,7 +131,6 @@ namespace UserTeamRoleInspector.Core.Tests
             Assert.Equal(world.Held.Count, whole.Count(row => row.Held != null));
             Assert.NotEqual(true, UnitTree.OpensAll(whole));
 
-            // The rows come in the order of the whole tree, whatever is closed or searched.
             var order = whole.Select((row, at) => (row.Key, At: at)).ToDictionary(each => each.Key, each => each.At);
             var places = rows.Where(row => !IsMore(row)).Select(row => order[row.Key]).ToList();
             Assert.Equal(places.OrderBy(at => at), places);
@@ -158,7 +149,6 @@ namespace UserTeamRoleInspector.Core.Tests
                 var row = rows[at];
                 if (row.Kind == TreeRowKind.MoreHeld) Assert.True(rows.Count(one => one.Held?.UnitId == row.UnitId) + row.Count > UnitTree.Long);
                 if (row.Kind != TreeRowKind.MoreUnits) continue;
-                // Only business units that have nothing to do with the record can be left out together.
                 var added = world.Tree.Fill(row.Key).Rows().Where(one => one.Depth == row.Depth && rows.All(old => old.Key != one.Key)).ToList();
                 Assert.Equal(row.Count, added.Count);
                 Assert.All(added, one => Assert.True(IsUnit(one) && one.IsQuiet));
@@ -182,11 +172,9 @@ namespace UserTeamRoleInspector.Core.Tests
             {
                 var world = new World(seed);
                 Check(world);
-                // At first nothing that belongs to the record is hidden.
                 var rows = world.Tree.Rows();
                 Assert.All(world.Held, one => Assert.Contains(rows, row => IsUnit(row) && row.UnitId == one.UnitId && row.IsOpen == true));
                 Assert.Equal(world.Marks == null ? 0 : 1, rows.Count(row => row.Home.Length > 0));
-                // And in a large tree the rest is out of the way.
                 if (world.Marks != null && world.Units.Count > 20) Assert.DoesNotContain(rows, row => row.IsQuiet && row.IsOpen == true);
                 for (var count = 0; count < 12; count++)
                 {
@@ -257,8 +245,6 @@ namespace UserTeamRoleInspector.Core.Tests
             }
         }
 
-        /* ---- what it says ---- */
-
         private static readonly Dictionary<string, Guid> Ids = new Dictionary<string, Guid>();
 
         private static Guid Id(string name)
@@ -300,7 +286,6 @@ namespace UserTeamRoleInspector.Core.Tests
             Assert.Equal("A, parent not readable, 1 role, level 1, open", rows[0].Spoken);
             Assert.Equal("Reader, Direct, through teams Team 1, Team 2", rows[1].Spoken);
             Assert.Equal("B, User's business unit, disabled, level 2", rows[2].Spoken);
-            // In the list, each of its rows names the other ways.
             Assert.Equal(new[] { "also through team Team 2 and through team Team 1", "also direct and through team Team 1", "also direct and through team Team 2", "" }, answer.Groups.SelectMany(group => group.Rows).Select(row => row.Also));
         }
 

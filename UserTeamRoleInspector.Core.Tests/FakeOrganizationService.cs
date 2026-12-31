@@ -6,20 +6,11 @@ using Microsoft.Xrm.Sdk.Query;
 
 namespace UserTeamRoleInspector.Core.Tests
 {
-    /// <summary>
-    /// Hand-rolled in-memory IOrganizationService double, mirroring the Assigner's fake.
-    /// Supports just enough of the SDK surface that TeamRoleInspectionService exercises:
-    /// Retrieve by id, and RetrieveMultiple over a single base entity with an optional
-    /// single-level LinkEntity join (Equal-only base/link criteria, paging via
-    /// PageInfo.Count/PageNumber), including projecting a link's EntityAlias/Columns onto the
-    /// base row as AliasedValue - needed for RetrieveMemberTeams' team.* columns.
-    /// </summary>
     public sealed class FakeOrganizationService : IOrganizationService
     {
         private readonly Dictionary<string, Dictionary<Guid, Entity>> _tables =
             new Dictionary<string, Dictionary<Guid, Entity>>(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>A table that can't be read.</summary>
         public string FailsFor { get; set; }
 
         public Entity Seed(Entity entity)
@@ -251,7 +242,7 @@ namespace UserTeamRoleInspector.Core.Tests
                 return actual != null;
 
             if (condition.Values.Count != 1)
-                return true; // unsupported operators are permissive - out of scope for this fake
+                return true;
 
             if (condition.Values[0] is Guid expectedGuid)
                 return GetGuidValue(entity, condition.AttributeName) == expectedGuid;

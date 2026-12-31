@@ -284,7 +284,6 @@ namespace UserTeamRoleInspector.Core.Tests
             {
                 var fake = new FakeOrganizationService();
                 var ids = Enumerable.Range(0, 1 + random.Next(25)).Select(_ => Guid.NewGuid()).ToArray();
-                // -2 is no parent, -1 one that may not be read.
                 var parents = ids.Select((_, i) => i == 0 ? -2 : random.Next(i + 1) - 1).ToArray();
                 foreach (var i in Enumerable.Range(0, ids.Length).OrderBy(_ => random.Next()))
                 {

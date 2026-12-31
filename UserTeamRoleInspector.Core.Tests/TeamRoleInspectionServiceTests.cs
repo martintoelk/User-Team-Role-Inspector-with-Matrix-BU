@@ -75,8 +75,6 @@ namespace UserTeamRoleInspector.Core.Tests
         [Fact]
         public void GetAssignments_SameRoleViaTwoDifferentTeams_ReturnsTwoDistinctRows()
         {
-            // CONTEXT.md: two Assignments are distinct as long as their Source differs, even for
-            // the same Role - no collapsing across teams.
             var fake = new FakeOrganizationService();
             var user = fake.SeedUser(Guid.NewGuid(), "Dave", RootBuId, "Root BU");
             var role = fake.SeedRole(Guid.NewGuid(), "Salesperson", RootBuId, "Root BU");
@@ -162,8 +160,6 @@ namespace UserTeamRoleInspector.Core.Tests
         [Fact]
         public void GetAssignments_UserInAccessTeamWithNoRoles_ContributesNoAssignments()
         {
-            // Access teams can't hold security roles (see the Assigner's docs); membership in one
-            // with zero teamroles must not error and must not fabricate a row.
             var fake = new FakeOrganizationService();
             var user = fake.SeedUser(Guid.NewGuid(), "Erin", RootBuId, "Root BU");
             var accessTeam = fake.SeedTeam(Guid.NewGuid(), "Support Access Team", RootBuId, "Root BU");
