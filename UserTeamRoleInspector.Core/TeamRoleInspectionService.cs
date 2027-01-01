@@ -12,19 +12,17 @@ namespace UserTeamRoleInspector.Core
         private readonly IOrganizationService _service;
         private readonly Func<bool> _isStopped;
 
-        /// <param name="isStopped">
-        /// All users for the picker, ordered by name, with their Home Business Unit and disabled flag. Disabled
-        /// ones are included.
-        /// </param>
+        /// <param name="isStopped">Asked before every page. If it says yes, the read is canceled.</param>
         public TeamRoleInspectionService(IOrganizationService service, Func<bool> isStopped = null)
         {
             _isStopped = isStopped ?? (() => false);
             _service = service ?? throw new ArgumentNullException(nameof(service));
         }
 
-        /// <summary>All users for the picker, ordered by name, with their Home Business Unit and
-        /// disabled flag. Not filtered by disabled - the plugin shows all users and flags disabled
-        /// ones (see CONTEXT.md / the map's "Not yet specified").</summary>
+        /// <summary>
+        /// All users for the picker, ordered by name, with their Home Business Unit and disabled flag. Disabled
+        /// ones are included.
+        /// </summary>
         public List<UserItem> RetrieveUsers()
         {
             var query = new QueryExpression(SystemUser.EntityLogicalName)
@@ -33,6 +31,7 @@ namespace UserTeamRoleInspector.Core
                 PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
             };
             query.AddOrder(SystemUser.Fields.FullName, OrderType.Ascending);
+            query.AddOrder(SystemUser.Fields.SystemUserId, OrderType.Ascending);
 
             var list = new List<UserItem>();
             EntityCollection ec;
@@ -108,6 +107,7 @@ namespace UserTeamRoleInspector.Core
                 PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
             };
             query.AddOrder(Team.Fields.Name, OrderType.Ascending);
+            query.AddOrder(Team.Fields.TeamId, OrderType.Ascending);
 
             var list = new List<TeamItem>();
             EntityCollection ec;
@@ -192,6 +192,7 @@ namespace UserTeamRoleInspector.Core
             };
             var link = query.AddLink(TeamRoles.EntityLogicalName, Role.Fields.RoleId, TeamRoles.Fields.RoleId);
             link.LinkCriteria.AddCondition(TeamRoles.Fields.TeamId, ConditionOperator.Equal, teamId);
+            query.AddOrder(Role.Fields.RoleId, OrderType.Ascending);
 
             var list = new List<TeamRoleItem>();
             EntityCollection ec;
@@ -363,6 +364,7 @@ namespace UserTeamRoleInspector.Core
             };
             var link = query.AddLink(SystemUserRoles.EntityLogicalName, Role.Fields.RoleId, SystemUserRoles.Fields.RoleId);
             link.LinkCriteria.AddCondition(SystemUserRoles.Fields.SystemUserId, ConditionOperator.Equal, userId);
+            query.AddOrder(Role.Fields.RoleId, OrderType.Ascending);
 
             var list = new List<Assignment>();
             EntityCollection ec;
@@ -430,6 +432,7 @@ namespace UserTeamRoleInspector.Core
                 PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
             };
             query.Criteria.AddCondition(TeamMembership.Fields.SystemUserId, ConditionOperator.Equal, userId);
+            query.AddOrder(TeamMembership.Fields.TeamMembershipId, OrderType.Ascending);
 
             var teamLink = query.AddLink(Team.EntityLogicalName, TeamMembership.Fields.TeamId, Team.Fields.TeamId);
             teamLink.EntityAlias = "team";
@@ -471,6 +474,7 @@ namespace UserTeamRoleInspector.Core
             };
             var link = query.AddLink(TeamRoles.EntityLogicalName, Role.Fields.RoleId, TeamRoles.Fields.RoleId);
             link.LinkCriteria.AddCondition(TeamRoles.Fields.TeamId, ConditionOperator.Equal, team.Id);
+            query.AddOrder(Role.Fields.RoleId, OrderType.Ascending);
 
             var list = new List<Assignment>();
             EntityCollection ec;

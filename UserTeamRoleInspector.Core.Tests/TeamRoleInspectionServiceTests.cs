@@ -9,6 +9,21 @@ namespace UserTeamRoleInspector.Core.Tests
         private static readonly Guid RootBuId = Guid.NewGuid();
 
         [Fact]
+        public void LongLists_AreComplete_WhenAllHaveTheSameName()
+        {
+            var fake = new FakeOrganizationService();
+            for (var i = 0; i < 5001; i++)
+            {
+                fake.SeedTeam(Guid.NewGuid(), "Same", RootBuId, "Root BU");
+                fake.SeedUser(Guid.NewGuid(), "Same", RootBuId, "Root BU");
+            }
+            var sut = new TeamRoleInspectionService(fake);
+
+            Assert.Equal(5001, sut.RetrieveTeams().Select(t => t.Id).Distinct().Count());
+            Assert.Equal(5001, sut.RetrieveUsers().Select(u => u.Id).Distinct().Count());
+        }
+
+        [Fact]
         public void GetAssignments_UserWithOnlyDirectRoles_ReturnsOneDirectAssignmentPerRole()
         {
             var fake = new FakeOrganizationService();
