@@ -23,7 +23,7 @@ leaves the tool usable, and a switched connection only raises `ConnectionUpdated
 ## What is on the screen
 
 `UserTeamRoleInspector.Core/Desk.cs` is the second state machine: the lists, the record that is shown, being read or
-could not be read, and the one that was asked for. `DeskTests` runs it with `ToolSession` through every order of events.
+could not be read, and the one that was asked for.
 
 - Change the desk, then call `ShowDesk`. No handler writes to the screen itself, except for the message line (`Notice.cs`).
 - Never a count that wasn't read. In a permissions tool, a zero is a claim. `Answer` is made at once from everything
@@ -34,8 +34,8 @@ could not be read, and the one that was asked for. `DeskTests` runs it with `Too
 - A role is one business unit's copy. `Answer.Facts` says how many others there are.
 - `Look.cs`, `Mirror*.cs`, `StopBar.cs` and `EnvironmentInfo.cs` are the design shared by all three XrmToolBox role tools,
   the last two apart from their namespace. Don't change them here alone. No other file sets a colour of its own.
-- `UnitTree.cs` is the third state machine: the tree of business units, what is folded, and its search. `UnitTreeTests`
-  checks its rules in random trees. `UnitList` only draws its rows.
+- `UnitTree.cs` is the third state machine: the tree of business units, what is folded, and its search.
+  `UnitList` only draws its rows.
 - In a `RowList` the first cell is the whole row in words, because that is all a screen reader gets. With a contrast
   theme Windows draws the rows.
 - Meaning is never only a color: the own business unit says "(own)".
