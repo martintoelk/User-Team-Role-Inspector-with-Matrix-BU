@@ -27,34 +27,23 @@ namespace UserTeamRoleInspector.Core
         {
             var query = new QueryExpression(SystemUser.EntityLogicalName)
             {
-                ColumnSet = new ColumnSet(SystemUser.Fields.FullName, SystemUser.Fields.DomainName, SystemUser.Fields.BusinessUnitId, SystemUser.Fields.IsDisabled),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
+                ColumnSet = new ColumnSet(SystemUser.Fields.FullName, SystemUser.Fields.DomainName, SystemUser.Fields.BusinessUnitId, SystemUser.Fields.IsDisabled)
             };
             query.AddOrder(SystemUser.Fields.FullName, OrderType.Ascending);
-            query.AddOrder(SystemUser.Fields.SystemUserId, OrderType.Ascending);
 
             var list = new List<UserItem>();
-            EntityCollection ec;
-            do
+            foreach (var u in ReadAll<SystemUser>(query, SystemUser.Fields.SystemUserId))
             {
-                if (_isStopped()) throw new OperationCanceledException();
-                ec = _service.RetrieveMultiple(query);
-                foreach (var u in ec.Entities.Select(e => e.ToEntity<SystemUser>()))
+                list.Add(new UserItem
                 {
-                    list.Add(new UserItem
-                    {
-                        Id = u.Id,
-                        Name = u.FullName,
-                        SignInName = u.DomainName,
-                        BusinessUnitId = u.BusinessUnitId?.Id ?? Guid.Empty,
-                        BusinessUnitName = u.BusinessUnitId?.Name ?? string.Empty,
-                        IsDisabled = u.IsDisabled ?? false
-                    });
-                }
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = ec.PagingCookie;
+                    Id = u.Id,
+                    Name = u.FullName,
+                    SignInName = u.DomainName,
+                    BusinessUnitId = u.BusinessUnitId?.Id ?? Guid.Empty,
+                    BusinessUnitName = u.BusinessUnitId?.Name ?? string.Empty,
+                    IsDisabled = u.IsDisabled ?? false
+                });
             }
-            while (ec.MoreRecords);
 
             var directCounts = RetrieveDirectRoleCounts();
             var teamCounts = RetrieveTeamDerivedRoleCounts();
@@ -103,36 +92,25 @@ namespace UserTeamRoleInspector.Core
         {
             var query = new QueryExpression(Team.EntityLogicalName)
             {
-                ColumnSet = new ColumnSet(Team.Fields.Name, Team.Fields.BusinessUnitId, Team.Fields.Description, Team.Fields.TeamType),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
+                ColumnSet = new ColumnSet(Team.Fields.Name, Team.Fields.BusinessUnitId, Team.Fields.Description, Team.Fields.TeamType)
             };
             query.AddOrder(Team.Fields.Name, OrderType.Ascending);
-            query.AddOrder(Team.Fields.TeamId, OrderType.Ascending);
 
             var list = new List<TeamItem>();
-            EntityCollection ec;
-            do
+            foreach (var t in ReadAll<Team>(query, Team.Fields.TeamId))
             {
-                if (_isStopped()) throw new OperationCanceledException();
-                ec = _service.RetrieveMultiple(query);
-                foreach (var t in ec.Entities.Select(e => e.ToEntity<Team>()))
+                list.Add(new TeamItem
                 {
-                    list.Add(new TeamItem
-                    {
-                        Id = t.Id,
-                        Name = t.Name,
-                        BusinessUnitId = t.BusinessUnitId?.Id ?? Guid.Empty,
-                        BusinessUnitName = t.BusinessUnitId?.Name ?? string.Empty,
-                        TeamType = GetTeamTypeLabel(t.TeamType),
-                        IsAgentTeam = t.Description?.IndexOf("power virtual agents", StringComparison.OrdinalIgnoreCase) >= 0,
-                        IsGroupTeam = IsGroupTeam(t.TeamType),
-                        IsAccessTeam = t.TeamType == team_type.Zugreifen
-                    });
-                }
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = ec.PagingCookie;
+                    Id = t.Id,
+                    Name = t.Name,
+                    BusinessUnitId = t.BusinessUnitId?.Id ?? Guid.Empty,
+                    BusinessUnitName = t.BusinessUnitId?.Name ?? string.Empty,
+                    TeamType = GetTeamTypeLabel(t.TeamType),
+                    IsAgentTeam = t.Description?.IndexOf("power virtual agents", StringComparison.OrdinalIgnoreCase) >= 0,
+                    IsGroupTeam = IsGroupTeam(t.TeamType),
+                    IsAccessTeam = t.TeamType == team_type.Zugreifen
+                });
             }
-            while (ec.MoreRecords);
 
             var roleCounts = RetrieveTeamRoleCounts();
             var memberCounts = RetrieveTeamMemberCounts();
@@ -187,32 +165,22 @@ namespace UserTeamRoleInspector.Core
         {
             var query = new QueryExpression(Role.EntityLogicalName)
             {
-                ColumnSet = new ColumnSet(Role.Fields.Name, Role.Fields.BusinessUnitId),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
+                ColumnSet = new ColumnSet(Role.Fields.Name, Role.Fields.BusinessUnitId)
             };
             var link = query.AddLink(TeamRoles.EntityLogicalName, Role.Fields.RoleId, TeamRoles.Fields.RoleId);
             link.LinkCriteria.AddCondition(TeamRoles.Fields.TeamId, ConditionOperator.Equal, teamId);
-            query.AddOrder(Role.Fields.RoleId, OrderType.Ascending);
 
             var list = new List<TeamRoleItem>();
-            EntityCollection ec;
-            do
+            foreach (var r in ReadAll<Role>(query, Role.Fields.RoleId))
             {
-                ec = _service.RetrieveMultiple(query);
-                foreach (var r in ec.Entities.Select(e => e.ToEntity<Role>()))
+                list.Add(new TeamRoleItem
                 {
-                    list.Add(new TeamRoleItem
-                    {
-                        RoleId = r.Id,
-                        RoleName = r.Name,
-                        RoleBusinessUnitId = r.BusinessUnitId?.Id ?? Guid.Empty,
-                        RoleBusinessUnitName = r.BusinessUnitId?.Name ?? string.Empty
-                    });
-                }
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = ec.PagingCookie;
+                    RoleId = r.Id,
+                    RoleName = r.Name,
+                    RoleBusinessUnitId = r.BusinessUnitId?.Id ?? Guid.Empty,
+                    RoleBusinessUnitName = r.BusinessUnitId?.Name ?? string.Empty
+                });
             }
-            while (ec.MoreRecords);
 
             return list
                 .OrderBy(r => r.RoleName, StringComparer.OrdinalIgnoreCase)
@@ -359,33 +327,23 @@ namespace UserTeamRoleInspector.Core
         {
             var query = new QueryExpression(Role.EntityLogicalName)
             {
-                ColumnSet = new ColumnSet(Role.Fields.Name, Role.Fields.BusinessUnitId),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
+                ColumnSet = new ColumnSet(Role.Fields.Name, Role.Fields.BusinessUnitId)
             };
             var link = query.AddLink(SystemUserRoles.EntityLogicalName, Role.Fields.RoleId, SystemUserRoles.Fields.RoleId);
             link.LinkCriteria.AddCondition(SystemUserRoles.Fields.SystemUserId, ConditionOperator.Equal, userId);
-            query.AddOrder(Role.Fields.RoleId, OrderType.Ascending);
 
             var list = new List<Assignment>();
-            EntityCollection ec;
-            do
+            foreach (var r in ReadAll<Role>(query, Role.Fields.RoleId))
             {
-                ec = _service.RetrieveMultiple(query);
-                foreach (var r in ec.Entities.Select(e => e.ToEntity<Role>()))
+                list.Add(new Assignment
                 {
-                    list.Add(new Assignment
-                    {
-                        RoleId = r.Id,
-                        RoleName = r.Name,
-                        RoleBusinessUnitId = r.BusinessUnitId?.Id ?? Guid.Empty,
-                        RoleBusinessUnitName = r.BusinessUnitId?.Name ?? string.Empty,
-                        Source = AssignmentSource.Direct
-                    });
-                }
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = ec.PagingCookie;
+                    RoleId = r.Id,
+                    RoleName = r.Name,
+                    RoleBusinessUnitId = r.BusinessUnitId?.Id ?? Guid.Empty,
+                    RoleBusinessUnitName = r.BusinessUnitId?.Name ?? string.Empty,
+                    Source = AssignmentSource.Direct
+                });
             }
-            while (ec.MoreRecords);
 
             return list
                 .OrderBy(a => a.RoleName, StringComparer.OrdinalIgnoreCase)
@@ -428,39 +386,29 @@ namespace UserTeamRoleInspector.Core
         {
             var query = new QueryExpression(TeamMembership.EntityLogicalName)
             {
-                ColumnSet = new ColumnSet(false),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
+                ColumnSet = new ColumnSet(false)
             };
             query.Criteria.AddCondition(TeamMembership.Fields.SystemUserId, ConditionOperator.Equal, userId);
-            query.AddOrder(TeamMembership.Fields.TeamMembershipId, OrderType.Ascending);
 
             var teamLink = query.AddLink(Team.EntityLogicalName, TeamMembership.Fields.TeamId, Team.Fields.TeamId);
             teamLink.EntityAlias = "team";
             teamLink.Columns = new ColumnSet(Team.Fields.TeamId, Team.Fields.Name, Team.Fields.BusinessUnitId);
 
             var list = new List<MemberTeam>();
-            EntityCollection ec;
-            do
+            foreach (var e in ReadAll<Entity>(query, TeamMembership.Fields.TeamMembershipId))
             {
-                ec = _service.RetrieveMultiple(query);
-                foreach (var e in ec.Entities)
-                {
-                    var id = GetAliased<Guid>(e, "team", Team.Fields.TeamId);
-                    var name = GetAliased<string>(e, "team", Team.Fields.Name);
-                    var bu = GetAliased<EntityReference>(e, "team", Team.Fields.BusinessUnitId);
+                var id = GetAliased<Guid>(e, "team", Team.Fields.TeamId);
+                var name = GetAliased<string>(e, "team", Team.Fields.Name);
+                var bu = GetAliased<EntityReference>(e, "team", Team.Fields.BusinessUnitId);
 
-                    list.Add(new MemberTeam
-                    {
-                        Id = id,
-                        Name = name,
-                        BusinessUnitId = bu?.Id ?? Guid.Empty,
-                        BusinessUnitName = bu?.Name ?? string.Empty
-                    });
-                }
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = ec.PagingCookie;
+                list.Add(new MemberTeam
+                {
+                    Id = id,
+                    Name = name,
+                    BusinessUnitId = bu?.Id ?? Guid.Empty,
+                    BusinessUnitName = bu?.Name ?? string.Empty
+                });
             }
-            while (ec.MoreRecords);
 
             return list;
         }
@@ -469,37 +417,27 @@ namespace UserTeamRoleInspector.Core
         {
             var query = new QueryExpression(Role.EntityLogicalName)
             {
-                ColumnSet = new ColumnSet(Role.Fields.Name, Role.Fields.BusinessUnitId),
-                PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
+                ColumnSet = new ColumnSet(Role.Fields.Name, Role.Fields.BusinessUnitId)
             };
             var link = query.AddLink(TeamRoles.EntityLogicalName, Role.Fields.RoleId, TeamRoles.Fields.RoleId);
             link.LinkCriteria.AddCondition(TeamRoles.Fields.TeamId, ConditionOperator.Equal, team.Id);
-            query.AddOrder(Role.Fields.RoleId, OrderType.Ascending);
 
             var list = new List<Assignment>();
-            EntityCollection ec;
-            do
+            foreach (var r in ReadAll<Role>(query, Role.Fields.RoleId))
             {
-                ec = _service.RetrieveMultiple(query);
-                foreach (var r in ec.Entities.Select(e => e.ToEntity<Role>()))
+                list.Add(new Assignment
                 {
-                    list.Add(new Assignment
-                    {
-                        RoleId = r.Id,
-                        RoleName = r.Name,
-                        RoleBusinessUnitId = r.BusinessUnitId?.Id ?? Guid.Empty,
-                        RoleBusinessUnitName = r.BusinessUnitId?.Name ?? string.Empty,
-                        Source = AssignmentSource.Team,
-                        SourceTeamId = team.Id,
-                        SourceTeamName = team.Name,
-                        TeamBusinessUnitId = team.BusinessUnitId,
-                        TeamBusinessUnitName = team.BusinessUnitName
-                    });
-                }
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = ec.PagingCookie;
+                    RoleId = r.Id,
+                    RoleName = r.Name,
+                    RoleBusinessUnitId = r.BusinessUnitId?.Id ?? Guid.Empty,
+                    RoleBusinessUnitName = r.BusinessUnitId?.Name ?? string.Empty,
+                    Source = AssignmentSource.Team,
+                    SourceTeamId = team.Id,
+                    SourceTeamName = team.Name,
+                    TeamBusinessUnitId = team.BusinessUnitId,
+                    TeamBusinessUnitName = team.BusinessUnitName
+                });
             }
-            while (ec.MoreRecords);
 
             return list;
         }

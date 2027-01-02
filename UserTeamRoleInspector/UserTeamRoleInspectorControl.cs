@@ -141,10 +141,18 @@ namespace UserTeamRoleInspector
             view.ShowRecords();
         }
 
+        /// <summary>The user has moved on, so a record that is being read is read no further.</summary>
+        private void DropDetail()
+        {
+            if (_session.Job != SessionJob.Detail) return;
+            _stopRead();
+            _session.CancelDetail();
+        }
+
         /// <summary>The user opens a list.</summary>
         private void OpenList(Mode mode)
         {
-            _session.CancelDetail();
+            DropDetail();
             _desk.Open(mode);
             _notice.GoOn();
             ShowDesk();
@@ -154,7 +162,7 @@ namespace UserTeamRoleInspector
         /// <summary>Goes to one record that another tool or a row of the answer names.</summary>
         private void OpenRecord(Target target)
         {
-            _session.CancelDetail();
+            DropDetail();
             _desk.Want(target);
             _notice.GoOn();
             ShowDesk();
