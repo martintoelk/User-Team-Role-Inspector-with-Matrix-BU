@@ -24,6 +24,31 @@ namespace UserTeamRoleInspector.Core.Tests
         }
 
         [Fact]
+        public void AStoppedRead_OfAUserOrATeam_ReadsNoFurtherPage()
+        {
+            var fake = new FakeOrganizationService();
+            var user = fake.SeedUser(Guid.NewGuid(), "Alice", RootBuId, "Root BU");
+            var team = fake.SeedTeam(Guid.NewGuid(), "Sales Team", RootBuId, "Root BU");
+            var sut = new TeamRoleInspectionService(fake, () => true);
+
+            Assert.Throws<OperationCanceledException>(() => sut.GetAssignments(user.Id));
+            Assert.Throws<OperationCanceledException>(() => sut.GetTeamDetail(team.Id));
+        }
+
+        [Fact]
+        public void AStopBetweenTwoTeams_EndsTheReadOfAUser()
+        {
+            var fake = new FakeOrganizationService();
+            var user = fake.SeedUser(Guid.NewGuid(), "Alice", RootBuId, "Root BU");
+            for (var i = 0; i < 5; i++) fake.SeedTeamMembership(user.Id, fake.SeedTeam(Guid.NewGuid(), "Team " + i, RootBuId, "Root BU").Id);
+            var pages = 0;
+
+            Assert.Throws<OperationCanceledException>(() => new TeamRoleInspectionService(fake, () => ++pages > 3).GetAssignments(user.Id));
+
+            Assert.Equal(4, pages);
+        }
+
+        [Fact]
         public void GetAssignments_UserWithOnlyDirectRoles_ReturnsOneDirectAssignmentPerRole()
         {
             var fake = new FakeOrganizationService();
